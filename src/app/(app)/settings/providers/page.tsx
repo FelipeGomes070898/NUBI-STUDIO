@@ -1,0 +1,42 @@
+import { requireUser } from "@/lib/auth";
+import { CATALOG, listUsable, providerRows, type Kind } from "@/lib/providers/registry";
+import { saveProviderForm, removeProviderForm, testProviderForm } from "@/app/actions";
+import { Flash } from "@/components/ErrorBox";
+import { parseErr } from "@/lib/flash";
+
+const KINDS: [Kind, string, string][] = [
+  ["ai", "Provedores de IA (texto)", "Pesquisa, roteiro, cenas, SEO e análise de políticas."],
+  ["image", "Imagens", "Cenas, logo, banner e miniaturas."],
+  ["voice", "Voz (TTS)", "Narração com áudio real."],
+  ["video", "Vídeo generativo", "Clipes gerados por IA."],
+];
+export default async function Providers({ searchParams }: { searchParams: Promise<{ e?: string; ok?: string }> }) {
+  const sp = await searchParams; const u = await requireUser();
+  return (<div className="max-w-4xl space-y-8">
+    <h1 className="text-2xl font-semibold">Provedores de IA</h1>
+    <Flash e={parseErr(sp.e)} ok={sp.ok} />
+    <p className="text-sm text-muted">As chaves são salvas criptografadas (AES-256-GCM) no servidor e nunca voltam ao navegador. Também funcionam via variáveis de ambiente (ANTHROPIC_API_KEY, OPENAI_API_KEY). Nada é simulado: sem provedor, a função fica indisponível com instruções.</p>
+    {KINDS.map(([kind, title, desc]) => { const rows = providerRows(kind, u.id); const usable = listUsable(kind, u.id);
+      return (<section key={kind} className="space-y-3"><div><h2 className="text-lg font-medium">{title}</h2><p className="text-sm text-muted">{desc}</p></div>
+        {kind === "video" && <div className="card text-sm text-muted">Nenhum provedor de vídeo generativo implementado. O sistema usa o render FFmpeg (imagens animadas, movimentos de câmera, transições e motion graphics) e não apresenta isso como vídeo de IA. A interface de provedor está pronta para plugar um serviço (tabela video_providers).</div>}
+        {!usable.some((x) => x.source !== "local") && kind !== "video" && <p className="rounded-lg bg-warn/10 p-3 text-sm text-warn">Nenhum provedor real configurado para {title.toLowerCase()}. Cole uma chave abaixo.</p>}
+        {CATALOG[kind].map((c) => { const r = rows.find((x) => x.provider === c.id); const env = c.envKey && process.env[c.envKey]; const active = usable.find((x) => x.id === c.id);
+          const status = c.local ? (active ? "ok" : "off") : r?.status === "ok" ? "ok" : r?.status === "error" ? "error" : r?.has_key || env ? "untested" : "off";
+          const col = { ok: "bg-ok/20 text-ok", error: "bg-bad/20 text-bad", untested: "bg-warn/20 text-warn", off: "bg-white/10 text-muted" }[status];
+          const lbl = { ok: c.local ? "Disponível" : "Conectado", error: "Erro", untested: "Salvo, não testado", off: c.local ? "Indisponível no servidor" : "Não configurado" }[status];
+          return (<div key={c.id} className="card space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2"><b>{c.label}</b><span className={`badge ${col}`}>{lbl}</span></div>
+            {c.note && <p className="text-xs text-muted">{c.note}</p>}
+            <p className="text-xs text-muted">Último sucesso: {r?.last_ok_at ? new Date(r.last_ok_at).toLocaleString("pt-BR") : "nunca"}{env ? " · chave detectada em variável de ambiente" : ""}{r?.is_default ? " · padrão" : ""}</p>
+            {r?.last_error && <p className="rounded bg-bad/10 p-2 text-xs text-bad">Último erro: {r.last_error}</p>}
+            <form action={saveProviderForm} className="grid gap-2 md:grid-cols-4"><input type="hidden" name="kind" value={kind} /><input type="hidden" name="provider" value={c.id} />
+              {!c.local && <input className="input md:col-span-2" name="apiKey" type="password" autoComplete="off" placeholder={r?.has_key ? "•••••• (deixe vazio para manter)" : "Cole a API key"} />}
+              <div><input className="input" name="model" list={`m-${kind}-${c.id}`} defaultValue={r?.model ?? c.defaultModel} /><datalist id={`m-${kind}-${c.id}`}>{c.models.map((m) => <option key={m} value={m} />)}</datalist></div>
+              {!c.local && <input className="input" name="baseUrl" defaultValue={r?.base_url ?? ""} placeholder="Base URL (opcional)" />}
+              <label className="flex items-center gap-2 text-xs"><input type="checkbox" name="makeDefault" defaultChecked={!!r?.is_default} />Padrão</label>
+              <div className="flex gap-2 md:col-span-4"><button className="btn">Salvar</button></div></form>
+            <div className="flex gap-2">
+              <form action={testProviderForm}><input type="hidden" name="kind" value={kind} /><input type="hidden" name="provider" value={c.id} /><button className="btn-ghost">Testar conexão</button></form>
+              {r && <form action={removeProviderForm}><input type="hidden" name="kind" value={kind} /><input type="hidden" name="provider" value={c.id} /><button className="btn-ghost text-bad">Remover</button></form>}</div></div>); })}</section>); })}
+  </div>);
+}

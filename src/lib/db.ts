@@ -6,9 +6,11 @@ import path from "node:path";
 const g = globalThis as unknown as { __db?: DatabaseSync };
 
 function open(): DatabaseSync {
-  const dir = path.join(process.cwd(), "data");
-  fs.mkdirSync(dir, { recursive: true });
-  const db = new DatabaseSync(path.join(dir, process.env.DB_FILE ?? "studio.db"));
+  const file = process.env.DB_FILE
+    ? (path.isAbsolute(process.env.DB_FILE) ? process.env.DB_FILE : path.join(process.cwd(), "data", process.env.DB_FILE))
+    : path.join(process.cwd(), "data", "studio.db");
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const db = new DatabaseSync(file);
   db.exec("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;");
   db.exec(`
   CREATE TABLE IF NOT EXISTS users (
@@ -38,13 +40,102 @@ function open(): DatabaseSync {
     id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT, channel_id TEXT, provider TEXT, model TEXT,
     input_tokens INTEGER, output_tokens INTEGER, at TEXT NOT NULL);
   `);
+  migrate(db);
   return db;
+}
+
+function addCol(db: DatabaseSync, table: string, col: string, ddl: string) {
+  const cols = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
+  if (!cols.some((c) => c.name === col)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${ddl}`);
+}
+
+/** Esquema v2: entidades de produção, publicação e provedores. Idempotente. */
+function migrate(db: DatabaseSync) {
+  db.exec(`
+  CREATE TABLE IF NOT EXISTS oauth_credentials (
+    user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, client_id TEXT NOT NULL,
+    client_secret_enc TEXT NOT NULL, redirect_uri TEXT, updated_at TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS youtube_accounts (
+    id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    channel_id TEXT NOT NULL, channel_title TEXT, thumbnail_url TEXT, subscribers INTEGER, hidden_subs INTEGER DEFAULT 0,
+    refresh_token_enc TEXT, access_token_enc TEXT, access_expires_at TEXT, scopes TEXT,
+    status TEXT NOT NULL DEFAULT 'connected', last_error TEXT, public_publish TEXT NOT NULL DEFAULT 'unknown',
+    connected_at TEXT NOT NULL, last_verified_at TEXT, UNIQUE(user_id, channel_id));
+  CREATE TABLE IF NOT EXISTS scripts (
+    id TEXT PRIMARY KEY, video_id TEXT NOT NULL REFERENCES videos(id) ON DELETE CASCADE, version INTEGER NOT NULL,
+    source TEXT NOT NULL, body TEXT NOT NULL, created_at TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS scenes (
+    id TEXT PRIMARY KEY, video_id TEXT NOT NULL REFERENCES videos(id) ON DELETE CASCADE, n INTEGER NOT NULL,
+    narration TEXT NOT NULL, visual TEXT, image_prompt TEXT, video_prompt TEXT, camera TEXT, animation TEXT,
+    overlays TEXT, sfx TEXT, transition TEXT, duration_sec REAL, start_sec REAL,
+    image_asset_id TEXT, audio_asset_id TEXT, UNIQUE(video_id, n));
+  CREATE TABLE IF NOT EXISTS media_assets (
+    id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, channel_id TEXT REFERENCES channels(id) ON DELETE CASCADE,
+    video_id TEXT REFERENCES videos(id) ON DELETE CASCADE, kind TEXT NOT NULL, path TEXT NOT NULL, mime TEXT NOT NULL,
+    bytes INTEGER NOT NULL, duration REAL, width INTEGER, height INTEGER, source TEXT, meta_json TEXT, created_at TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS generated_videos (
+    id TEXT PRIMARY KEY, video_id TEXT NOT NULL REFERENCES videos(id) ON DELETE CASCADE, asset_id TEXT NOT NULL REFERENCES media_assets(id) ON DELETE CASCADE,
+    width INTEGER, height INTEGER, fps REAL, duration REAL, bytes INTEGER, validation_json TEXT, created_at TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS thumbnails (
+    id TEXT PRIMARY KEY, video_id TEXT NOT NULL REFERENCES videos(id) ON DELETE CASCADE, asset_id TEXT NOT NULL REFERENCES media_assets(id) ON DELETE CASCADE,
+    variant INTEGER NOT NULL, selected INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS render_jobs (
+    id TEXT PRIMARY KEY, video_id TEXT NOT NULL REFERENCES videos(id) ON DELETE CASCADE, status TEXT NOT NULL,
+    stage TEXT, progress INTEGER NOT NULL DEFAULT 0, attempts INTEGER NOT NULL DEFAULT 0, error_json TEXT,
+    started_at TEXT, finished_at TEXT, created_at TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS publishing_jobs (
+    id TEXT PRIMARY KEY, video_id TEXT NOT NULL REFERENCES videos(id) ON DELETE CASCADE, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    account_id TEXT NOT NULL REFERENCES youtube_accounts(id) ON DELETE CASCADE, status TEXT NOT NULL, stage TEXT,
+    privacy TEXT NOT NULL, publish_at TEXT, bytes_sent INTEGER NOT NULL DEFAULT 0, total_bytes INTEGER, upload_url TEXT,
+    yt_video_id TEXT, attempts INTEGER NOT NULL DEFAULT 0, error_json TEXT, options_json TEXT, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS scheduled_posts (
+    id TEXT PRIMARY KEY, video_id TEXT NOT NULL UNIQUE REFERENCES videos(id) ON DELETE CASCADE, channel_id TEXT NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
+    publish_at TEXT, status TEXT NOT NULL, yt_video_id TEXT, privacy_actual TEXT, upload_status TEXT, last_synced_at TEXT, last_error TEXT);
+  CREATE TABLE IF NOT EXISTS analytics_snapshots (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, channel_id TEXT NOT NULL REFERENCES channels(id) ON DELETE CASCADE, taken_at TEXT NOT NULL, data_json TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS compliance_reports (
+    id TEXT PRIMARY KEY, video_id TEXT NOT NULL REFERENCES videos(id) ON DELETE CASCADE, status TEXT NOT NULL, report_json TEXT NOT NULL, created_at TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS api_usage (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT, channel_id TEXT, kind TEXT NOT NULL, provider TEXT, model TEXT,
+    units_in INTEGER DEFAULT 0, units_out INTEGER DEFAULT 0, ok INTEGER NOT NULL DEFAULT 1, at TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS system_logs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, level TEXT NOT NULL, integration TEXT, operation TEXT, message TEXT NOT NULL,
+    detail TEXT, user_id TEXT, channel_id TEXT, at TEXT NOT NULL);
+  `);
+  for (const t of ["ai_providers", "image_providers", "video_providers", "voice_providers"]) {
+    db.exec(`CREATE TABLE IF NOT EXISTS ${t} (
+      id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, provider TEXT NOT NULL,
+      api_key_enc TEXT, model TEXT, base_url TEXT, options_json TEXT, is_default INTEGER NOT NULL DEFAULT 0,
+      status TEXT NOT NULL DEFAULT 'untested', last_ok_at TEXT, last_error TEXT, updated_at TEXT NOT NULL, UNIQUE(user_id, provider));`);
+  }
+  addCol(db, "channels", "youtube_account_id", "TEXT REFERENCES youtube_accounts(id) ON DELETE SET NULL");
+  addCol(db, "videos", "options_json", "TEXT");
+  addCol(db, "videos", "stage", "TEXT");
+  addCol(db, "videos", "final_asset_id", "TEXT");
+  addCol(db, "videos", "yt_privacy", "TEXT");
+  // Nome do domínio pedido: channel_projects == channels (mesma tabela, sem duplicar dados)
+  db.exec("CREATE VIEW IF NOT EXISTS channel_projects AS SELECT * FROM channels;");
+  // Jobs interrompidos por reinício do servidor viram falhas recuperáveis (retry)
+  db.prepare("UPDATE render_jobs SET status='failed', error_json=? WHERE status='running'")
+    .run(JSON.stringify({ what: "Renderização interrompida", why: "O servidor reiniciou durante o job.", integration: "worker", fix: "Use Tentar novamente.", retryable: true }));
+  db.prepare("UPDATE publishing_jobs SET status='failed', error_json=? WHERE status='running'")
+    .run(JSON.stringify({ what: "Upload interrompido", why: "O servidor reiniciou durante o upload.", integration: "worker", fix: "Use Retomar upload: o envio continua de onde parou.", retryable: true }));
 }
 
 export function db(): DatabaseSync {
   return (g.__db ??= open());
 }
 export const now = () => new Date().toISOString();
+export function logSystem(level: "info" | "warn" | "error", integration: string, operation: string, message: string, ctx: { userId?: string | null; channelId?: string | null; detail?: unknown } = {}) {
+  try {
+    db().prepare("INSERT INTO system_logs(level,integration,operation,message,detail,user_id,channel_id,at) VALUES(?,?,?,?,?,?,?,?)")
+      .run(level, integration, operation, message.slice(0, 2000), ctx.detail ? JSON.stringify(ctx.detail).slice(0, 4000) : null, ctx.userId ?? null, ctx.channelId ?? null, now());
+  } catch { /* log nunca derruba a operação */ }
+}
+export function usage(userId: string | null, channelId: string | null, kind: string, provider: string, model: string | null, uin: number, uout: number, ok = true) {
+  db().prepare("INSERT INTO api_usage(user_id,channel_id,kind,provider,model,units_in,units_out,ok,at) VALUES(?,?,?,?,?,?,?,?,?)")
+    .run(userId, channelId, kind, provider, model, uin, uout, ok ? 1 : 0, now());
+}
 export function audit(userId: string | null, channelId: string | null, action: string, detail = "") {
   db().prepare("INSERT INTO audit_log(user_id,channel_id,action,detail,at) VALUES(?,?,?,?,?)")
     .run(userId, channelId, action, detail, now());

@@ -42,5 +42,5 @@ export type ChannelRow = {
   id: string; user_id: string; niche: string; name: string | null; language: string;
   identity_json: string | null; strategy_json: string | null; ideas_json: string | null; checklist_json: string;
   yt_channel_id: string | null; yt_title: string | null; yt_refresh_token_enc: string | null;
-  yt_access_token_enc: string | null; yt_access_expires_at: string | null; yt_stats_json: string | null; created_at: string;
+  yt_access_token_enc: string | null; yt_access_expires_at: string | null; yt_stats_json: string | null; youtube_account_id: string | null; created_at: string;
 };

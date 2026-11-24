@@ -8,6 +8,7 @@ const NAV: [string, string][] = [
   ["/stages/video-generator", "Gerador de vídeo"], ["/stages/thumbnails", "Miniaturas"], ["/stages/scripts", "Roteiros"],
   ["/stages/research", "Pesquisa de conteúdo"], ["/calendar", "Calendário"], ["/stages/analytics", "Analytics"],
   ["/policies", "Central de conformidade"], ["/stages/media", "Biblioteca de mídia"], ["/integrations", "Integrações"],
+  ["/settings/providers", "Provedores de IA"], ["/settings/google", "Google / YouTube"],
 ];
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const user = await requireUser();

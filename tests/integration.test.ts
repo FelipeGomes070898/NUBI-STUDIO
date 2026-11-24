@@ -1,0 +1,206 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { execFileSync } from "node:child_process";
+import { startStubs, type Ctl } from "./stubs.ts";
+
+// Banco/mídia temporários e endpoints do Google apontando para o stub LOCAL (não é o Google real).
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "ays-"));
+process.env.DB_FILE = path.join(tmp, "t.db"); process.env.MEDIA_DIR = path.join(tmp, "media"); process.env.APP_SECRET = "x".repeat(40);
+process.env.UPLOAD_CHUNK_BYTES = String(256 * 1024); process.env.UPLOAD_RETRY_BASE_MS = "5"; process.env.PROCESS_POLLS = "10";
+process.chdir(tmp);
+let S: Ctl;
+const L = async () => ({ db: await import("../src/lib/db.ts"), yt: await import("../src/lib/youtube.ts"), up: await import("../src/lib/upload.ts"), st: await import("../src/lib/storage.ts"), reg: await import("../src/lib/providers/registry.ts"),
+  llm: await import("../src/lib/providers/llm.ts"), img: await import("../src/lib/providers/image.ts"), voice: await import("../src/lib/providers/voice.ts"), cr: await import("../src/lib/crypto.ts"), err: await import("../src/lib/errors.ts") });
+
+test("setup", async () => {
+  S = await startStubs();
+  Object.assign(process.env, { GOOGLE_TOKEN_URL: `${S.url}/token`, GOOGLE_REVOKE_URL: `${S.url}/revoke`, GOOGLE_AUTH_URL: `${S.url}/auth`, YT_API_BASE: `${S.url}/yt`, YT_UPLOAD_BASE: `${S.url}/upload`, YT_ANALYTICS_BASE: `${S.url}/analytics` });
+});
+
+let userId = "", channelId = "", videoId = "", accountId = "";
+test("banco: criação do esquema com todas as entidades pedidas", async () => {
+  const { db } = await L();
+  const need = ["users", "channel_projects", "youtube_accounts", "oauth_credentials", "ai_providers", "image_providers", "video_providers", "voice_providers", "scripts", "scenes", "media_assets", "generated_videos", "thumbnails", "publishing_jobs", "scheduled_posts", "analytics_snapshots", "compliance_reports", "api_usage", "system_logs"];
+  const have = (db.db().prepare("SELECT name FROM sqlite_master WHERE type IN ('table','view')").all() as { name: string }[]).map((r) => r.name);
+  for (const t of need) assert.ok(have.includes(t), `falta ${t}`);
+  userId = "u1"; channelId = "c1"; videoId = "v1";
+  db.db().prepare("INSERT INTO users(id,email,password_hash,created_at) VALUES('u1','a@b.c','x',?)").run(db.now());
+  db.db().prepare("INSERT INTO users(id,email,password_hash,created_at) VALUES('u2','d@e.f','x',?)").run(db.now());
+  db.db().prepare("INSERT INTO channels(id,user_id,niche,language,created_at) VALUES('c1','u1','espaço','pt-BR',?)").run(db.now());
+});
+test("criptografia AES-GCM e senha scrypt", async () => {
+  const { cr } = await L(); assert.equal(cr.decrypt(cr.encrypt("segredo")), "segredo");
+  const h = cr.hashPassword("senha-forte-123"); assert.ok(cr.verifyPassword("senha-forte-123", h)); assert.ok(!cr.verifyPassword("errada", h));
+});
+test("Google: sem credenciais → erro de configuração acionável", async () => {
+  const { yt } = await L(); assert.throws(() => yt.authUrl("u1", "s"), (e: any) => e.view?.missing?.includes("GOOGLE_CLIENT_ID"));
+});
+test("Google: salvar credenciais (secret criptografado) e montar URL OAuth com offline + redirect", async () => {
+  const { yt, db } = await L(); yt.saveCreds("u1", "cid", "csecret", "https://app.example/api/youtube/callback");
+  const raw = db.db().prepare("SELECT client_secret_enc FROM oauth_credentials WHERE user_id='u1'").get() as { client_secret_enc: string };
+  assert.ok(!raw.client_secret_enc.includes("csecret"));
+  const u = new URL(yt.authUrl("u1", "STATE")); assert.equal(u.searchParams.get("access_type"), "offline"); assert.equal(u.searchParams.get("redirect_uri"), "https://app.example/api/youtube/callback"); assert.equal(u.searchParams.get("state"), "STATE");
+  assert.ok(u.searchParams.get("scope")!.includes("youtube.upload"));
+});
+test("Google OAuth: code → tokens → channels.list real(stub) → conta salva; tokens criptografados", async () => {
+  const { yt, db } = await L(); const r = await yt.connectFromCode("u1", "GOODCODE");
+  accountId = r.account.id; assert.equal(r.info.id, "UC_STUB"); assert.equal(r.info.subscribers, 123);
+  const row = db.db().prepare("SELECT * FROM youtube_accounts WHERE id=?").get(accountId) as any;
+  assert.ok(row.refresh_token_enc && !row.refresh_token_enc.includes("RT1")); db.db().prepare("UPDATE channels SET youtube_account_id=? WHERE id='c1'").run(accountId);
+});
+test("Google OAuth: sem canal → nada é salvo e erro orienta criar canal", async () => {
+  const { yt, db } = await L(); S.state.noChannel = true;
+  await assert.rejects(() => yt.connectFromCode("u2", "GOODCODE").catch((e) => { throw e; }), /não possui canal|credenciais|Credenciais|GOOGLE/i);
+  S.state.noChannel = false; assert.equal((db.db().prepare("SELECT COUNT(*) n FROM youtube_accounts WHERE user_id='u2'").get() as any).n, 0);
+});
+test("Token: expirado → refresh automático e reexecução", async () => {
+  const { yt } = await L(); const a = yt.getAccount(accountId, "u1")!; S.state.expireFirstToken = true; const before = S.state.refreshCount;
+  const info = await yt.verifyAccount(a); assert.equal(info.title, "Canal Stub"); assert.equal(S.state.refreshCount, before + 1);
+});
+test("Token: revogado → conta marcada 'revoked' com erro acionável", async () => {
+  const { yt, db } = await L(); S.state.revoked = true; S.state.tokens.clear(); db.db().prepare("UPDATE youtube_accounts SET access_token_enc=NULL WHERE id=?").run(accountId);
+  await assert.rejects(() => yt.verifyAccount(yt.getAccount(accountId, "u1")!), (e: any) => /reconecte/i.test(e.view.fix));
+  assert.equal((db.db().prepare("SELECT status FROM youtube_accounts WHERE id=?").get(accountId) as any).status, "revoked");
+  S.state.revoked = false; db.db().prepare("UPDATE youtube_accounts SET status='connected' WHERE id=?").run(accountId);
+});
+test("Estatísticas: horas via Analytics, uploads 90d, sem inventar", async () => {
+  const { yt } = await L(); const s = await yt.fetchStats(yt.getAccount(accountId, "u1")!);
+  assert.equal(s.subscribers, 123); assert.equal(s.watchHours12m, 2000); assert.equal(s.publicUploads90d, 1); assert.equal(s.shortsViews90d, null);
+});
+test("Configurações do canal: brandingSettings + banner via API", async () => {
+  const { yt } = await L(); const a = yt.getAccount(accountId, "u1")!; const f = path.join(tmp, "b.jpg");
+  execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", "color=c=blue:s=640x360", "-frames:v", "1", f]);
+  await yt.applyChannelSettings(a, { description: "desc nova", keywords: ["astro nomia", "buraco"], language: "pt-BR" });
+  assert.equal(S.state.channelPut.brandingSettings.channel.description, "desc nova"); assert.equal(S.state.channelPut.brandingSettings.channel.keywords, '"astro nomia" buraco');
+  await yt.applyBanner(a, f); assert.equal(S.state.channelPut.brandingSettings.image.bannerExternalUrl, "https://example.invalid/banner");
+});
+
+async function fixtureVideo() {
+  const { db, st } = await L();
+  if (!db.db().prepare("SELECT 1 FROM videos WHERE id='v1'").get())
+    db.db().prepare("INSERT INTO videos(id,channel_id,topic,mode,duration_sec,aspect,script,options_json,status,created_at) VALUES('v1','c1','Teste','SCRIPT',6,'16:9','roteiro','{\"language\":\"pt-BR\"}','RENDERED',?)").run(db.now());
+  const dir = st.workDir("u1", "v1"); const f = path.join(dir, "final.mp4");
+  if (!fs.existsSync(f)) {
+    execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=1280x720:r=30:d=6", "-f", "lavfi", "-i", "sine=f=300:d=6", "-c:v", "libx264", "-b:v", "2M", "-c:a", "aac", "-pix_fmt", "yuv420p", f]);
+    const a = st.registerAsset({ userId: "u1", channelId: "c1", videoId: "v1", kind: "final_video", file: f });
+    const t = path.join(dir, "t.jpg"); execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", "color=c=red:s=1280x720", "-frames:v", "1", t]);
+    const ta = st.registerAsset({ userId: "u1", channelId: "c1", videoId: "v1", kind: "thumbnail", file: t });
+    db.db().prepare("UPDATE videos SET metadata_json=?, compliance_json=?, final_asset_id=? WHERE id='v1'").run(JSON.stringify({ title: "T", description: "D", tags: ["a"], hashtags: [], chapters: [], category: "27", madeForKids: false }), JSON.stringify({ status: "REVIEW REQUIRED", findings: [] }), a);
+    db.db().prepare("INSERT INTO generated_videos(id,video_id,asset_id,validation_json,created_at) VALUES('g1','v1',?,'{\"ok\":true,\"checks\":[]}',?)").run(a, db.now());
+    db.db().prepare("INSERT INTO thumbnails(id,video_id,asset_id,variant,selected,created_at) VALUES('th1','v1',?,1,1,?)").run(ta, db.now());
+  }
+  db.db().prepare("DELETE FROM scheduled_posts WHERE video_id='v1'").run();
+  db.db().prepare("DELETE FROM publishing_jobs WHERE video_id='v1'").run();
+  return fs.statSync(f).size;
+}
+const opts = (o: Record<string, unknown> = {}) => ({ mode: "private" as const, title: "Meu vídeo", description: "desc", tags: ["x"], categoryId: "27", language: "pt-BR", madeForKids: false, synthetic: true, confirm: true, ...o });
+async function waitJob(id: string, max = 20000) { const { db } = await L(); const t0 = Date.now(); for (;;) { const j = db.db().prepare("SELECT * FROM publishing_jobs WHERE id=?").get(id) as any; if (j.status === "done" || j.status === "failed") return j; if (Date.now() - t0 > max) throw new Error("timeout job " + JSON.stringify(j)); await new Promise((r) => setTimeout(r, 50)); } }
+
+test("Upload: sem confirmação explícita é recusado (nunca publica sozinho)", async () => {
+  const { up } = await L(); await fixtureVideo(); await assert.rejects(() => up.startPublish("u1", "v1", opts({ confirm: false })), /não autorizada/i);
+});
+test("Upload: agendamento exige data futura", async () => {
+  const { up } = await L(); await assert.rejects(() => up.startPublish("u1", "v1", opts({ mode: "schedule", publishAt: new Date(Date.now() - 1000).toISOString() })), /futura/i);
+});
+test("Upload: isolamento — outro usuário não publica meu vídeo", async () => {
+  const { up } = await L(); await assert.rejects(() => up.startPublish("u2", "v1", opts()), /não encontrado/i);
+});
+test("Upload resumável com queda de conexão injetada: retoma do offset correto e conclui", async () => {
+  const { up, db } = await L(); const size = await fixtureVideo(); assert.ok(size > 1024 * 1024, "vídeo de teste precisa ter vários chunks");
+  S.state.failOnce = true; S.state.failed = false; S.state.processedAfter = 2; S.state.polls = 0;
+  const publishAt = new Date(Date.now() + 3600e3).toISOString();
+  const id = await up.startPublish("u1", "v1", opts({ mode: "schedule", publishAt }));
+  const j = await waitJob(id); assert.equal(j.status, "done", j.error_json); assert.equal(j.yt_video_id, "VID1"); assert.equal(j.bytes_sent, size);
+  assert.ok(S.state.failed && S.state.failedAt > 0, "a queda deveria ter ocorrido no meio do upload");
+  const meta = S.state.uploadMeta; assert.equal(meta.status.privacyStatus, "private"); assert.equal(meta.status.publishAt, publishAt); assert.equal(meta.status.containsSyntheticMedia, true); assert.equal(meta.status.selfDeclaredMadeForKids, false);
+  assert.equal(meta.snippet.title, "Meu vídeo"); assert.equal(meta.snippet.categoryId, "27");
+  assert.ok(S.state.thumbBytes > 0, "miniatura enviada via thumbnails.set");
+  const post = db.db().prepare("SELECT * FROM scheduled_posts WHERE video_id='v1'").get() as any; assert.equal(post.status, "SCHEDULED"); assert.equal(post.yt_video_id, "VID1"); assert.ok(S.state.polls > 2, "monitorou o processamento");
+});
+test("Retomada após reinício: job com upload_url salvo continua do offset do servidor", async () => {
+  const { up, db } = await L(); const size = await fixtureVideo(); S.state.videos = {}; S.state.failOnce = false;
+  // simula job interrompido: sessão criada e parte dos bytes já enviada
+  const accRow = accountId; const jobId = "jr1"; S.state.tokens.add("AT1");
+  const res = await fetch(`${S.url}/upload/videos?uploadType=resumable`, { method: "POST", headers: { authorization: "Bearer AT1", "x-upload-content-length": String(size) }, body: JSON.stringify({ snippet: {}, status: { privacyStatus: "private" } }) });
+  const loc = res.headers.get("location")!; const sid = loc.split("/").pop()!;
+  const fd = fs.openSync(path.join(process.env.MEDIA_DIR!, "u1", "v1", "final.mp4"), "r"); const first = Buffer.alloc(512 * 1024); fs.readSync(fd, first, 0, first.length, 0); fs.closeSync(fd);
+  const r1 = await fetch(loc, { method: "PUT", headers: { authorization: "Bearer AT1", "content-range": `bytes 0-${first.length - 1}/${size}` }, body: first }); assert.equal(r1.status, 308);
+  db.db().prepare("INSERT INTO publishing_jobs(id,video_id,user_id,account_id,status,stage,privacy,total_bytes,upload_url,bytes_sent,options_json,created_at,updated_at) VALUES(?,?,?,?,'failed','uploading','private',?,?,?,?,?,?)")
+    .run(jobId, "v1", "u1", accRow, size, loc, 0, JSON.stringify(opts()), db.now(), db.now()); // bytes_sent desatualizado de propósito (0)
+  assert.ok(up.retryPublish("u1", jobId)); const j = await waitJob(jobId); assert.equal(j.status, "done", j.error_json); assert.equal(S.state.sessions[sid].received, size);
+});
+test("Publicação pública forçada a privado pelo YouTube é DETECTADA e informada (sem contornar)", async () => {
+  const { up, db } = await L(); await fixtureVideo(); S.state.videos = {}; S.state.forcePrivate = true; S.state.polls = 0;
+  const id = await up.startPublish("u1", "v1", opts({ mode: "now" })); const j = await waitJob(id); assert.equal(j.status, "done");
+  assert.equal((db.db().prepare("SELECT public_publish FROM youtube_accounts WHERE id=?").get(accountId) as any).public_publish, "restricted");
+  const post = db.db().prepare("SELECT * FROM scheduled_posts WHERE video_id='v1'").get() as any; assert.equal(post.status, "PRIVATE"); assert.match(post.last_error, /API não verificados|PRIVADO/i);
+  S.state.forcePrivate = false;
+});
+test("Publicação pública aceita: só marca PUBLISHED após a API confirmar privacyStatus=public", async () => {
+  const { up, db } = await L(); await fixtureVideo(); S.state.videos = {}; S.state.polls = 0;
+  const id = await up.startPublish("u1", "v1", opts({ mode: "now" })); const j = await waitJob(id); assert.equal(j.status, "done");
+  assert.equal((db.db().prepare("SELECT status FROM scheduled_posts WHERE video_id='v1'").get() as any).status, "PUBLISHED");
+  assert.equal((db.db().prepare("SELECT public_publish FROM youtube_accounts WHERE id=?").get(accountId) as any).public_publish, "allowed");
+});
+test("Miniatura recusada (403) não derruba o upload: vira aviso", async () => {
+  const { up, db } = await L(); await fixtureVideo(); S.state.videos = {}; S.state.thumbForbidden = true; S.state.polls = 0;
+  const id = await up.startPublish("u1", "v1", opts()); const j = await waitJob(id); assert.equal(j.status, "done");
+  assert.match((db.db().prepare("SELECT last_error FROM scheduled_posts WHERE video_id='v1'").get() as any).last_error, /Miniatura não enviada/); S.state.thumbForbidden = false;
+});
+test("Falha de autenticação durante upload: job 'failed' com erro padronizado (retryable) e sem sucesso falso", async () => {
+  const { up, db } = await L(); await fixtureVideo(); S.state.videos = {}; S.state.rejectToken = true;
+  await assert.rejects(() => up.startPublish("u1", "v1", opts()), (e: any) => !!e.view.fix); S.state.rejectToken = false;
+  assert.equal((db.db().prepare("SELECT status FROM youtube_accounts WHERE id=?").get(accountId) as any).status, "revoked"); // 401 persistente => conta marcada para reconexão
+  db.db().prepare("UPDATE youtube_accounts SET status='connected' WHERE id=?").run(accountId);
+  assert.notEqual((db.db().prepare("SELECT status FROM scheduled_posts WHERE video_id='v1'").get() as any)?.status, "PUBLISHED");
+});
+test("Agendamento: reagendar, cancelar e sincronizar com o estado real", async () => {
+  const { up, db } = await L(); await fixtureVideo(); S.state.videos = {}; S.state.polls = 99;
+  const at = new Date(Date.now() + 7200e3).toISOString(); const id = await up.startPublish("u1", "v1", opts({ mode: "schedule", publishAt: at })); await waitJob(id);
+  const at2 = new Date(Date.now() + 86400e3).toISOString(); await up.reschedule("u1", "v1", at2);
+  assert.equal(S.state.videos.VID1.status.publishAt, at2); assert.equal((db.db().prepare("SELECT status FROM scheduled_posts WHERE video_id='v1'").get() as any).status, "SCHEDULED");
+  await up.reschedule("u1", "v1", null); assert.equal(S.state.videos.VID1.status.publishAt, undefined); assert.equal(S.state.videos.VID1.status.privacyStatus, "private");
+  assert.equal((db.db().prepare("SELECT status FROM scheduled_posts WHERE video_id='v1'").get() as any).status, "PRIVATE");
+  S.state.videos.VID1.status.privacyStatus = "public"; const r = await up.syncPosts("u1"); assert.equal(r.errors.length, 0);
+  assert.equal((db.db().prepare("SELECT status FROM scheduled_posts WHERE video_id='v1'").get() as any).status, "PUBLISHED");
+  delete S.state.videos.VID1; await up.syncPosts("u1"); assert.equal((db.db().prepare("SELECT status FROM scheduled_posts WHERE video_id='v1'").get() as any).status, "DELETED_ON_YOUTUBE");
+  await assert.rejects(() => up.reschedule("u2", "v1", at2));
+});
+test("Desconectar: revoga no Google, apaga tokens e desvincula projetos", async () => {
+  const { yt, db } = await L(); await yt.disconnect(yt.getAccount(accountId, "u1")!);
+  assert.ok(S.state.revokeCalled); assert.equal(db.db().prepare("SELECT 1 FROM youtube_accounts WHERE id=?").get(accountId), undefined);
+  assert.equal((db.db().prepare("SELECT youtube_account_id a FROM channels WHERE id='c1'").get() as any).a, null);
+});
+
+test("Provedores: chave salva criptografada, testes de conexão (OpenAI/Anthropic/Imagem/Voz) e chave inválida → erro padronizado", async () => {
+  const { reg, llm, img, voice, db } = await L();
+  reg.saveProvider("ai", "u1", { provider: "openai", apiKey: "sk-good", baseUrl: S.url, model: "gpt-x", makeDefault: true });
+  reg.saveProvider("ai", "u1", { provider: "anthropic", apiKey: "sk-ant-good", baseUrl: S.url });
+  reg.saveProvider("image", "u1", { provider: "openai", apiKey: "sk-good", baseUrl: S.url });
+  reg.saveProvider("voice", "u1", { provider: "openai", apiKey: "sk-good", baseUrl: S.url });
+  assert.ok(!(db.db().prepare("SELECT api_key_enc FROM ai_providers WHERE provider='openai'").get() as any).api_key_enc.includes("sk-good"));
+  assert.equal((await llm.testLLM("u1", "openai")).model, "gpt-x"); await llm.testLLM("u1", "anthropic");
+  await img.testImage("u1", "openai"); await voice.testVoice("u1", "openai");
+  assert.equal((db.db().prepare("SELECT status FROM ai_providers WHERE provider='openai'").get() as any).status, "ok");
+  reg.saveProvider("ai", "u1", { provider: "openai", apiKey: "sk-bad", baseUrl: S.url });
+  await assert.rejects(() => llm.testLLM("u1", "openai"), (e: any) => e.view.integration.includes("OpenAI") && /HTTP 401/.test(e.view.why) && e.view.retryable === false);
+  assert.equal((db.db().prepare("SELECT status FROM ai_providers WHERE provider='openai'").get() as any).status, "error");
+  assert.ok((db.db().prepare("SELECT COUNT(*) n FROM api_usage").get() as any).n > 0);
+});
+test("Sem provedor de IA: erro de configuração (nunca resultado simulado)", async () => {
+  const { llm } = await L(); await assert.rejects(() => llm.generateJSON({ system: "s", prompt: "p", userId: "u2" }), (e: any) => e.view.missing?.some((m: string) => /ANTHROPIC|OPENAI/.test(m)));
+});
+test("Imagem: OpenAI(stub) gera arquivo real; local gera PNG; requireAI sem provedor real falha", async () => {
+  const { img } = await L(); const o = path.join(tmp, "g.png");
+  const r = await img.generateImage({ userId: "u1", prompt: "x", orientation: "landscape", out: o, provider: "openai" }); assert.equal(r.source, "openai"); assert.ok(fs.statSync(o).size > 1000);
+  const l = await img.generateImage({ userId: "u2", prompt: "x", orientation: "square", out: path.join(tmp, "l.png"), provider: "local" }); assert.equal(l.source, "local");
+  await assert.rejects(() => img.generateImage({ userId: "u2", prompt: "x", orientation: "square", out: path.join(tmp, "z.png"), requireAI: true }), /configurad/i);
+});
+test("Voz: espeak-ng local gera WAV real com duração medida; OpenAI(stub) gera MP3", async () => {
+  const { voice } = await L(); const a = await voice.synthesize({ userId: "u2", text: "Olá, mundo. Isto é um teste.", language: "pt-BR", voice: "m1", speed: 1, style: "neutra", out: path.join(tmp, "v.wav"), provider: "local" });
+  assert.ok(a.duration > 1); const b = await voice.synthesize({ userId: "u1", text: "Teste", language: "pt-BR", voice: "alloy", speed: 1, style: "neutra", out: path.join(tmp, "v.mp3"), provider: "openai" }); assert.ok(b.duration > 1);
+});
+test("teardown", async () => { await S.close(); });

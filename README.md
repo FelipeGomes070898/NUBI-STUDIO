@@ -1,28 +1,29 @@
-# AI YouTube Studio (MVP — Estágios 1–3 parciais)
+# AI YouTube Studio
 
-Plataforma Next.js + TypeScript + Tailwind para criar e gerir canais do YouTube com IA.
+Next.js 15 + TypeScript + Tailwind + SQLite (`node:sqlite`) + FFmpeg. Cria projetos de canal, gera roteiro/cenas/imagens/narração, renderiza MP4 real, gera miniaturas e SEO, checa conformidade e envia/agenda no YouTube via API oficial.
 
 ## Rodar
 ```bash
-cp .env.example .env.local   # preencha APP_SECRET (32+ chars) e, opcionalmente, ANTHROPIC_API_KEY e GOOGLE_*
-npm install && npm run dev   # Node >= 22.13
-npm test
+cp .env.example .env.local        # APP_SECRET (32+ chars) é obrigatório
+npm install && npm run dev        # Node >= 22.13; requer ffmpeg e (para voz local) espeak-ng
 ```
+Depois: **Configurações → Provedores de IA** e **Google / YouTube** (guia: `docs/GOOGLE_SETUP.md`).
 
-## Status honesto
-| Área | Estado |
-|---|---|
-| Auth (e-mail/senha scrypt, sessão em cookie httpOnly), isolamento por usuário | ✅ implementado |
-| Canais independentes, checklist, auditoria, custo de tokens | ✅ |
-| Identidade/estratégia/20 ideias via LLM (Anthropic) | ✅ exige `ANTHROPIC_API_KEY` (sem chave: nada é simulado) |
-| OAuth Google/YouTube, refresh token criptografado (AES-256-GCM), leitura de inscritos/views/horas/uploads | ✅ código pronto, **não testado contra o Google** (precisa de credenciais reais) |
-| Monitor de monetização (limiares YPP, campos manuais para o que a API não entrega) | ✅ |
-| Base de políticas com URLs oficiais; "verificada" só por confirmação humana | ✅ parcial (sem monitoramento automático) |
-| Plano de vídeo (pesquisa, roteiro, cenas, metadados) + compliance (similaridade, estrutura, duração, fontes) | ✅ exige LLM; fontes NÃO são verificadas |
-| Imagens, voz, clipes, música, render FFmpeg → MP4 | ❌ Estágios 4–5 |
-| Miniaturas | ❌ Estágio 6 |
-| Upload/agendamento no YouTube, analytics avançado | ❌ Estágios 7–8 |
-| PostgreSQL/Supabase, fila de jobs, storage em nuvem | ❌ MVP usa SQLite (`node:sqlite`); esquema portável |
+## Fluxo
+Projeto de canal → identidade (IA) → criar canal no YouTube (passo manual oficial) → conectar OAuth → roteiro → imagens → narração → render MP4 → validação → miniaturas (3) → SEO editável → conformidade → upload resumável / agendamento (`publishAt`) → calendário sincronizado.
 
-Limitações da API do YouTube: criar o canal, foto de perfil e alguns ajustes são passos manuais (o checklist guia isso).
-Nenhum status de conformidade garante aprovação ou monetização.
+## Sem provedor configurado
+- **Texto/IA ausente**: geração por tema, identidade e análise semântica ficam indisponíveis, com erro de configuração acionável. Você ainda pode colar um **roteiro próprio** e renderizar.
+- **Imagem real ausente**: cenas usam fundos procedurais FFmpeg (rotulados "não-IA"); logo/banner exigem provedor real.
+- **Voz**: espeak-ng local (robótica) ou OpenAI TTS.
+
+## Testes
+```bash
+npm test            # 35 testes: unitários + integração (stubs locais de Google/OpenAI/Anthropic)
+npm run test:render # render FFmpeg real: tsx scripts/render-smoke.ts [16:9|9:16|1:1] [24|30|60]
+npm run test:e2e    # navegador real (Playwright) sobre servidor Next de produção + stubs locais
+```
+Os stubs imitam os protocolos; **não substituem teste contra os serviços reais** (veja a lista de pendências no relatório de entrega).
+
+## Limitações conhecidas
+Armazenamento local (sem S3/GCS); fila de jobs em processo (um render por vez, retoma como "falhou → tentar novamente" após reinício); sem geração de vídeo por IA (render por imagens animadas); sem pesquisa web (fontes do roteiro são sugeridas por IA e marcadas como não verificadas); retenção/CTR/tráfego do Analytics não implementados; SQLite no lugar de PostgreSQL.

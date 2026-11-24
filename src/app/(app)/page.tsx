@@ -5,14 +5,14 @@ import type { YtStats } from "@/lib/youtube";
 
 export default async function Overview() {
   const u = await requireUser();
-  const chs = db().prepare("SELECT id,name,niche,yt_stats_json,yt_channel_id FROM channels WHERE user_id=?").all(u.id) as { id: string; name: string | null; niche: string; yt_stats_json: string | null; yt_channel_id: string | null }[];
+  const chs = db().prepare("SELECT id,name,niche,yt_stats_json,(SELECT channel_title FROM youtube_accounts a WHERE a.id=channels.youtube_account_id) AS yt_channel_id FROM channels WHERE user_id=?").all(u.id) as { id: string; name: string | null; niche: string; yt_stats_json: string | null; yt_channel_id: string | null }[];
   const one = (sql: string) => (db().prepare(sql).get(u.id) as { n: number }).n;
   const total = one("SELECT COUNT(*) n FROM videos WHERE channel_id IN (SELECT id FROM channels WHERE user_id=?)");
   const sched = one("SELECT COUNT(*) n FROM videos WHERE status='SCHEDULED' AND channel_id IN (SELECT id FROM channels WHERE user_id=?)");
   const pub = one("SELECT COUNT(*) n FROM videos WHERE status='PUBLISHED' AND channel_id IN (SELECT id FROM channels WHERE user_id=?)");
   const stats = chs.map((c) => (c.yt_stats_json ? (JSON.parse(c.yt_stats_json) as YtStats) : null));
   const sum = (f: (s: YtStats) => number | null) => stats.some((s) => s && f(s) != null) ? stats.reduce((a, s) => a + ((s && f(s)) || 0), 0).toLocaleString("pt-BR") : "—";
-  const cost = db().prepare("SELECT COALESCE(SUM(input_tokens),0) i, COALESCE(SUM(output_tokens),0) o FROM ai_costs WHERE user_id=?").get(u.id) as { i: number; o: number };
+  const cost = db().prepare("SELECT COALESCE(SUM(units_in),0) i, COALESCE(SUM(units_out),0) o FROM api_usage WHERE kind='llm' AND user_id=?").get(u.id) as { i: number; o: number };
   const tiles: [string, string][] = [
     ["Canais", String(chs.length)], ["Vídeos planejados", String(total)], ["Agendados", String(sched)], ["Publicados", String(pub)],
     ["Inscritos (YouTube)", sum((s) => s.subscribers)], ["Views (YouTube)", sum((s) => s.views)], ["Horas de exibição 12m", sum((s) => s.watchHours12m)],
