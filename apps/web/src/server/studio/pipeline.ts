@@ -13,6 +13,8 @@ import { assertOwnBlobUrl, isOwnBlobUrl } from '../blobUrl';
 import { UserError } from '../errors';
 import { storeOutput } from '../outputs';
 import { mediaStore } from '../storage';
+import { autoSchedulePublication, DEFAULT_POST_TIME, type PublishMode } from '../publishing/auto';
+import { isValidClock, isValidTimeZone } from '../publishing/time';
 import { fitImage, renderFinal } from './render';
 import {
   MAX_PROMPT_CHARS, NEGATIVE_PROMPT, allowedClipSeconds, castInScene, castPrompt, copyPrompt, matchLibrary, maxStudioScenes, maxStudioSeconds, parseCast, parseCopy, parsePlanScenes, parseScript, planDurations, planPrompt, planScript, portraitPrompt, sceneVideoPrompt, thumbPrompt, type CharacterInfo, type DetectedCharacter,
@@ -132,6 +134,14 @@ export interface CreateProjectInput {
   aspect?: '9:16' | '16:9';
   /** A IA lê o roteiro, reaproveita personagens da biblioteca pelo nome e cria os novos (padrão: sim). */
   autoCast?: boolean;
+  /** Quando o vídeo ficar pronto: NONE (padrão aqui) | NEXT_DAY (dia seguinte no horário padrão) | AT (data e hora escolhidas). Precisa de perfil/canal ou grupo. */
+  publishMode?: PublishMode;
+  /** NEXT_DAY: "HH:MM" no fuso do usuário (padrão 08:30). */
+  publishTime?: string;
+  /** AT: instante escolhido. */
+  publishAt?: Date | null;
+  /** Fuso do usuário (para "amanhã às 8h30" ser o amanhã dele). */
+  timezone?: string;
 }
 
 export async function createVideoProject(input: CreateProjectInput) {
@@ -162,6 +172,11 @@ export async function createVideoProject(input: CreateProjectInput) {
   const savedAspect = readPreset(account?.videoPreset)?.aspect ?? readPreset(group?.videoPreset)?.aspect;
   const aspect = input.aspect ?? savedAspect ?? (group?.defaultFormat === 'HORIZONTAL_16_9' ? '16:9' : '9:16');
 
+  const publishMode: PublishMode = input.publishMode ?? 'NONE';
+  if (publishMode !== 'NONE' && !group && !account) throw new UserError('Para deixar o vídeo agendado, escolha o perfil, canal ou grupo em "Para qual perfil, canal ou grupo?".');
+  if (publishMode === 'AT' && (!input.publishAt || Number.isNaN(input.publishAt.getTime()) || input.publishAt.getTime() < Date.now() + 60_000)) throw new UserError('Escolha uma data e hora de postagem no futuro (ou deixe "amanhã").');
+  const publishTime = isValidClock(input.publishTime) ? input.publishTime : DEFAULT_POST_TIME;
+
   const durations = plan ? plan.durations : planDurations(target, allowedClipSeconds());
   const autoCast = input.autoCast !== false;
   const est = await estimateProject(input.workspaceId, { idea: prompt, durations, scriptMode: !!plan, autoCast });
@@ -172,7 +187,9 @@ export async function createVideoProject(input: CreateProjectInput) {
   const p = await prisma.videoProject.create({
     data: {
       workspaceId: input.workspaceId, groupId: group?.id ?? null, accountId: account?.id ?? null, characterId, prompt, targetSeconds: target, aspect,
-      status: 'QUEUED', step: 'Na fila', estimatedCost: est.total.toString(), autoCast, ...(autoCast ? {} : { cast: [] }),
+      status: 'QUEUED', step: 'Na fila', estimatedCost: est.total.toString(), autoCast,
+      publishMode, publishTime, publishAt: publishMode === 'AT' ? input.publishAt! : null, timezone: isValidTimeZone(input.timezone) ? input.timezone : null,
+      ...(autoCast ? {} : { cast: [] }),
       scenes: { create: durations.map((seconds, index) => ({ index, seconds, prompt: '' })) },
     },
     select: { id: true },
@@ -471,6 +488,8 @@ async function renderStep(p: Full, deps: PipelineDeps) {
       where: { id: p.id },
       data: { status: 'READY', step: 'Pronto', error: out.note ?? null, finalUrl: stored.url ?? `/api/studio/projects/${p.id}/final`, finalMediaId: media.id },
     });
+    // com título, descrição, tags e hashtags prontos, o vídeo já entra na agenda (nunca derruba o vídeo)
+    await autoSchedulePublication(p.id).catch((e) => console.error('[studio-auto-schedule]', p.id, e));
   } catch (e) {
     await fail(p.id, e instanceof UserError ? e.message : `Não foi possível montar o vídeo: ${(e as Error).message}`);
   }

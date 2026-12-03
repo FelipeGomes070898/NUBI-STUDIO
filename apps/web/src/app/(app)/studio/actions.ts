@@ -4,8 +4,10 @@ import { after } from 'next/server';
 import { run } from '@/lib/action';
 import { requireSession } from '@/lib/auth';
 import { optStr, str } from '@/lib/form';
-import { userMessage } from '@/server/errors';
+import { UserError, userMessage } from '@/server/errors';
 import { advanceProject, cancelProject, createVideoProject, regenerateThumbnail, resumeProject, updateProjectCopy } from '@/server/studio/pipeline';
+import { DEFAULT_POST_TIME } from '@/server/publishing/auto';
+import { DEFAULT_TIMEZONE, isValidClock, isValidTimeZone, zonedToUtc } from '@/server/publishing/time';
 import { getWorkspace } from '@/server/workspace';
 
 export type StudioState = { error?: string };
@@ -18,7 +20,17 @@ export async function createProjectAction(_prev: StudioState, fd: FormData): Pro
     const sel = str(fd, 'characterId'); // '' = personagem do grupo; 'none' = sem personagem; id = este
     const aspect = str(fd, 'aspect');
     const target = str(fd, 'target');
+    // quando postar: dia seguinte no horário padrão (o normal), data e hora escolhidas, ou não agendar
+    const tz = isValidTimeZone(str(fd, 'timezone')) ? str(fd, 'timezone') : DEFAULT_TIMEZONE;
+    const wantMode = str(fd, 'publishMode');
+    const publishMode = wantMode === 'AT' ? 'AT' : wantMode === 'NEXT_DAY' ? 'NEXT_DAY' : 'NONE';
+    let publishAt: Date | null = null;
+    if (publishMode === 'AT') {
+      try { publishAt = zonedToUtc(str(fd, 'publishAt'), tz); } catch { throw new UserError('Escolha a data e a hora da postagem.'); }
+    }
+    const publishTime = isValidClock(str(fd, 'publishTime')) ? str(fd, 'publishTime') : DEFAULT_POST_TIME;
     const r = await createVideoProject({
+      publishMode, publishAt, publishTime, timezone: tz,
       workspaceId: ws.id,
       prompt: str(fd, 'prompt'),
       targetSeconds: Number(str(fd, 'seconds')),
@@ -36,6 +48,15 @@ export async function createProjectAction(_prev: StudioState, fd: FormData): Pro
   // começa já (roteiro e envio das cenas), depois da resposta; o resto é conduzido pela tela e pelo agendador
   after(() => advanceProject(id, { deadlineMs: 200_000 }).catch((e) => console.error('[studio-start]', e)));
   redirect(`/studio/${id}`);
+}
+
+/** Liga "permitir modelos sem preço" (Custos): o vídeo passa a ser gerado mesmo se o modelo não tiver preço (o gasto desse modelo não é controlado). */
+export async function allowUnpricedModelsAction(): Promise<{ ok: boolean }> {
+  await requireSession();
+  const ws = await getWorkspace();
+  const { prisma } = await import('@social-manager/db');
+  await prisma.wallet.update({ where: { workspaceId: ws.id }, data: { allowUnpricedModels: true } });
+  return { ok: true };
 }
 
 /** Chamado pela tela enquanto o vídeo está em andamento: avança um pouco e devolve. */

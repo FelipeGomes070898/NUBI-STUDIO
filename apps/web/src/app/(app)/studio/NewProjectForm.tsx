@@ -1,8 +1,8 @@
 'use client';
-import { useActionState, useMemo, useState } from 'react';
+import { useActionState, useEffect, useMemo, useState } from 'react';
 import { allowedClipSeconds, MAX_PROMPT_CHARS, parseScript, planDurations, planScript } from '@/server/studio/prompts';
 import Link from 'next/link';
-import { createProjectAction, type StudioState } from './actions';
+import { allowUnpricedModelsAction, createProjectAction, type StudioState } from './actions';
 
 export interface FormGroup { id: string; name: string; format: string; characterId: string | null; aspect: string | null }
 export interface FormAccount { id: string; name: string; platform: string; characterId: string | null; groupCharacterId: string | null; aspect: string | null }
@@ -20,6 +20,11 @@ export function NewProjectForm({ groups, accounts, characters, video, readiness,
   const [seconds, setSeconds] = useState('10');
   const [aspect, setAspect] = useState('');
   const [autoCast, setAutoCast] = useState(true);
+  const [unpricedOk, setUnpricedOk] = useState(false);
+  const [publishMode, setPublishMode] = useState('NEXT_DAY');
+  const [publishAt, setPublishAt] = useState('');
+  const [tz, setTz] = useState('');
+  useEffect(() => setTz(Intl.DateTimeFormat().resolvedOptions().timeZone), []);
 
   const group = target.startsWith('g:') ? groups.find((g) => g.id === target.slice(2)) : undefined;
   const account = target.startsWith('a:') ? accounts.find((a) => a.id === target.slice(2)) : undefined;
@@ -54,7 +59,19 @@ export function NewProjectForm({ groups, accounts, characters, video, readiness,
           </ul>
         </div>
       )}
-      {state.error && missing.length === 0 && <div className="flash flashErr" role="alert">{state.error}</div>}
+      {state.error && missing.length === 0 && (
+        <div className="flash flashErr" role="alert">
+          {state.error}
+          {/preço cadastrado/.test(state.error) && (
+            <div style={{ marginTop: 8 }}>
+              {unpricedOk
+                ? <strong>Pronto: modelos sem preço liberados. Clique em &quot;Gerar vídeo&quot; de novo.</strong>
+                : <><button type="button" className="secondary small" onClick={async () => { await allowUnpricedModelsAction(); setUnpricedOk(true); }}>Não preciso controlar este custo: liberar modelos sem preço</button>
+                  <small className="dim" style={{ display: 'block', marginTop: 4 }}>O preço serve só para mostrar o custo máximo e reservar saldo. Sem ele o vídeo é gerado normalmente, mas o gasto desse modelo não é descontado nem limitado pelo sistema. Dá para desfazer em Custos.</small></>}
+            </div>
+          )}
+        </div>
+      )}
       <label>Ideia do vídeo ou roteiro pronto (o prompt)
         <textarea name="prompt" required minLength={5} maxLength={MAX_PROMPT_CHARS} value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder={'Ex.: O Luciano encontra um foguete abandonado no quintal e decola até a Lua, desviando de asteroides.\n\nOu cole um roteiro pronto, com "CENA 01 — …", "Duração: 10 segundos." em cada cena: o sistema usa as suas cenas, falas e durações.'} style={{ minHeight: 160 }} />
         <small className="dim">{prompt.length.toLocaleString('pt-BR')} / {MAX_PROMPT_CHARS.toLocaleString('pt-BR')} caracteres</small>
@@ -89,6 +106,24 @@ export function NewProjectForm({ groups, accounts, characters, video, readiness,
           </select>
         </label>
       </div>
+      <input type="hidden" name="timezone" value={tz} />
+      <div className="row">
+        <label>Quando postar quando o vídeo ficar pronto
+          <select name="publishMode" value={target ? publishMode : 'NONE'} disabled={!target} onChange={(e) => setPublishMode(e.target.value)}>
+            <option value="NEXT_DAY">Dia seguinte, no horário padrão (recomendado)</option>
+            <option value="AT">Escolher a data e a hora</option>
+            <option value="NONE">Não agendar (eu decido depois)</option>
+          </select>
+          {!target && <small className="dim">Escolha o perfil, canal ou grupo acima para deixar o vídeo agendado (grupo = todas as contas dele).</small>}
+        </label>
+        {target && publishMode === 'NEXT_DAY' && <label>Horário
+          <input type="time" name="publishTime" defaultValue="08:30" required />
+        </label>}
+        {target && publishMode === 'AT' && <label>Data e hora da postagem
+          <input type="datetime-local" name="publishAt" value={publishAt} onChange={(e) => setPublishAt(e.target.value)} required />
+        </label>}
+      </div>
+      {target && publishMode !== 'NONE' && <small className="dim" style={{ marginTop: -6 }}>Quando o vídeo terminar, com título, descrição, tags e hashtags prontos, ele já entra no <Link href="/calendar">Calendário</Link> {group ? 'em todas as contas conectadas do grupo' : 'neste perfil/canal'}. Uma postagem por dia por conta: se o dia já estiver ocupado, vai para o próximo livre. Você muda o horário e os textos até 1 hora antes de sair.</small>}
       <label className="inline" style={{ alignItems: 'flex-start' }}>
         <input type="checkbox" name="autoCast" checked={autoCast} onChange={(e) => setAutoCast(e.target.checked)} />
         <span>Criar os personagens do roteiro automaticamente

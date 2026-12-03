@@ -41,3 +41,31 @@ export function zonedToUtc(local: string, tz: string): Date {
 export function formatInZone(d: Date, tz: string): string {
   return new Intl.DateTimeFormat('pt-BR', { timeZone: tz, dateStyle: 'short', timeStyle: 'short' }).format(d);
 }
+
+/** "2026-11-26" do instante `d` no fuso `tz` (o "dia" do usuário, não o do servidor). */
+export function dayKey(d: Date, tz: string): string {
+  const p = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(d);
+  const g = (t: string) => p.find((x) => x.type === t)!.value;
+  return `${g('year')}-${g('month')}-${g('day')}`;
+}
+
+/** "HH:MM" é um horário de relógio válido? */
+export const isValidClock = (t: string | null | undefined): t is string => !!t && /^([01]\d|2[0-3]):[0-5]\d$/.test(t);
+
+const pad = (n: number) => String(n).padStart(2, '0');
+function addDaysToKey(key: string, days: number): string {
+  const [y, m, d] = key.split('-').map(Number) as [number, number, number];
+  const t = new Date(Date.UTC(y, m - 1, d + days));
+  return `${t.getUTCFullYear()}-${pad(t.getUTCMonth() + 1)}-${pad(t.getUTCDate())}`;
+}
+
+/** Esse mesmo horário de relógio, `days` dias depois, no fuso `tz` (respeita horário de verão). */
+export function addDaysSameClock(at: Date, days: number, tz: string): Date {
+  const clock = new Intl.DateTimeFormat('en-GB', { timeZone: tz, hourCycle: 'h23', hour: '2-digit', minute: '2-digit' }).format(at);
+  return zonedToUtc(`${addDaysToKey(dayKey(at, tz), days)}T${clock}`, tz);
+}
+
+/** O dia seguinte a `now` (no fuso `tz`) às `clock` ("08:30"), como instante UTC. */
+export function nextDayAt(now: Date, tz: string, clock: string): Date {
+  return zonedToUtc(`${addDaysToKey(dayKey(now, tz), 1)}T${clock}`, tz);
+}

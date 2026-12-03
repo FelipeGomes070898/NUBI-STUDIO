@@ -12,12 +12,13 @@ const NAV: Array<[string, string, string]> = [
   ['/ai/studio', '✎', 'Estúdio de IA'],
   ['/characters', '☺', 'Personagens'],
   ['/studio', '▶', 'Estúdio de vídeos'],
+  ['/calendar', '▤', 'Calendário'],
   ['/publications', '➤', 'Publicações'],
   ['/goals', '✓', 'Metas da semana'],
   ['/billing', '$', 'Custos e consumo'],
   ['/users', '☻', 'Usuários'],
 ];
-const SOON = ['Biblioteca de mídia', 'Calendário', 'Analytics'];
+const SOON = ['Biblioteca de mídia', 'Analytics'];
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const me = await requireSession();

@@ -77,7 +77,7 @@ export interface CreatePublicationInput {
   now?: Date;
 }
 
-function toPublishInput(p: { title: string | null; body: string | null; visibility: string; kind: PublicationKind; tags?: string[]; thumbnailUrl?: string | null }, m: { url: string | null; sizeBytes: bigint; mimeType: string; width: number | null; height: number | null; durationSec: number | null }): PublishInput {
+export function toPublishInput(p: { title: string | null; body: string | null; visibility: string; kind: PublicationKind; tags?: string[]; thumbnailUrl?: string | null }, m: { url: string | null; sizeBytes: bigint; mimeType: string; width: number | null; height: number | null; durationSec: number | null }): PublishInput {
   return {
     kind: p.kind,
     title: p.title ?? '',

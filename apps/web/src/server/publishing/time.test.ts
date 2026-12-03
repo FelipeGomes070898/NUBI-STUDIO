@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatInZone, isValidTimeZone, zonedToUtc } from './time';
+import { addDaysSameClock, dayKey, formatInZone, isValidClock, isValidTimeZone, nextDayAt, zonedToUtc } from './time';
 
 describe('zonedToUtc', () => {
   it('Brasília (UTC-3, sem horário de verão): 14:30 local = 17:30 UTC', () => {
@@ -36,5 +36,26 @@ describe('fuso', () => {
   it('formata no fuso pedido (ida e volta)', () => {
     const d = zonedToUtc('2026-11-26T14:30', 'America/Sao_Paulo');
     expect(formatInZone(d, 'America/Sao_Paulo')).toBe('26/11/2026, 14:30');
+  });
+});
+
+describe('dia seguinte às 8h30 (fuso do usuário)', () => {
+  const SP = 'America/Sao_Paulo';
+  it('dayKey usa o dia do usuário: 01:30 UTC ainda é "ontem" em Brasília', () => {
+    expect(dayKey(new Date('2026-12-05T01:30:00Z'), SP)).toBe('2026-12-04');
+    expect(dayKey(new Date('2026-12-05T04:00:00Z'), SP)).toBe('2026-12-05');
+  });
+  it('nextDayAt: amanhã 08:30 de Brasília = 11:30 UTC; às 23h30 locais "amanhã" continua sendo o dia seguinte local', () => {
+    expect(nextDayAt(new Date('2026-12-03T15:00:00Z'), SP, '08:30').toISOString()).toBe('2026-12-04T11:30:00.000Z');
+    expect(nextDayAt(new Date('2026-12-04T02:30:00Z'), SP, '08:30').toISOString()).toBe('2026-12-04T11:30:00.000Z'); // 23:30 do dia 3 em Brasília
+    expect(nextDayAt(new Date('2026-12-31T20:00:00Z'), SP, '08:30').toISOString()).toBe('2027-01-01T11:30:00.000Z'); // vira o ano
+  });
+  it('addDaysSameClock mantém o horário de relógio e isValidClock valida HH:MM', () => {
+    const at = new Date('2026-12-04T11:30:00Z');
+    expect(addDaysSameClock(at, 3, SP).toISOString()).toBe('2026-12-07T11:30:00.000Z');
+    expect(isValidClock('08:30')).toBe(true);
+    expect(isValidClock('24:00')).toBe(false);
+    expect(isValidClock('8:30')).toBe(false);
+    expect(isValidClock(null)).toBe(false);
   });
 });

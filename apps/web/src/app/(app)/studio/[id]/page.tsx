@@ -95,6 +95,19 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
         </form>
       </div>
 
+      {p.publishMode !== 'NONE' && (
+        <div className="card" style={{ marginTop: 14 }}>
+          <h3>Postagem automática</h3>
+          {p.publicationIds.length > 0 ? (
+            <p style={{ fontSize: 13, margin: '6px 0' }}>{p.publishNote} {p.publicationIds.map((pid) => <Link key={pid} href={`/publications/${pid}`} className="btn secondary small" style={{ marginLeft: 6 }}>Ver / mudar horário</Link>)} <Link href="/calendar" className="btn secondary small">Calendário</Link></p>
+          ) : p.publishNote ? (
+            <p style={{ fontSize: 13, margin: '6px 0', color: 'var(--warn)' }}>{p.publishNote} {p.status === 'READY' && <Link href={`/publications/new?project=${p.id}`} className="btn small" style={{ marginLeft: 6 }}>Publicar este vídeo</Link>}</p>
+          ) : (
+            <p className="dim" style={{ fontSize: 13, margin: '6px 0' }}>Quando o vídeo ficar pronto ele entra sozinho no <Link href="/calendar">Calendário</Link>: {p.publishMode === 'AT' && p.publishAt ? <>no dia <LocalTime iso={p.publishAt.toISOString()} /></> : <>no dia seguinte às {p.publishTime}</>}, {p.accountId ? 'neste perfil/canal' : 'em todas as contas conectadas do grupo'}.</p>
+          )}
+        </div>
+      )}
+
       {(cast.length > 0 || p.autoCast) && (
         <div className="card" style={{ marginTop: 14 }}>
           <h3>Elenco do vídeo</h3>

@@ -5,6 +5,7 @@ import { run } from '@/lib/action';
 import { requireSession } from '@/lib/auth';
 import { bool, str } from '@/lib/form';
 import { UserError, userMessage } from '@/server/errors';
+import { cancelPublication, updateScheduledPublication } from '@/server/publishing/manage';
 import { cancelTarget, createPublication, processDue, registerMedia, retryTarget } from '@/server/publishing/service';
 import { DEFAULT_TIMEZONE, isValidTimeZone, zonedToUtc } from '@/server/publishing/time';
 import { getWorkspace } from '@/server/workspace';
@@ -82,5 +83,28 @@ export async function cancelAction(fd: FormData) {
   await run('/publications', async (ws) => {
     await cancelTarget(ws, str(fd, 'entityId'));
     return 'Agendamento cancelado.';
+  });
+}
+
+/** Muda horário, título, descrição e tags de uma publicação agendada (até 1 h antes de sair). Volta para a própria tela. */
+export async function updatePublicationAction(fd: FormData) {
+  const id = str(fd, 'entityId');
+  const tz = isValidTimeZone(str(fd, 'timezone')) ? str(fd, 'timezone') : DEFAULT_TIMEZONE;
+  await run(`/publications/${id}`, async (ws) => {
+    let scheduledAt: Date | undefined;
+    if (str(fd, 'when')) {
+      try { scheduledAt = zonedToUtc(str(fd, 'when'), tz); } catch { throw new UserError('Data e hora inválidas.'); }
+    }
+    await updateScheduledPublication(ws, id, {
+      title: str(fd, 'title'), body: str(fd, 'body'), tags: str(fd, 'tags').split(','), scheduledAt, timezone: tz, ignoreGap: bool(fd, 'ignoreGap'),
+    });
+    return 'Salvo.';
+  });
+}
+
+export async function cancelPublicationAction(fd: FormData) {
+  await run('/calendar', async (ws) => {
+    await cancelPublication(ws, str(fd, 'entityId'));
+    return 'Publicação cancelada.';
   });
 }

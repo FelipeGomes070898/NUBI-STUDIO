@@ -359,6 +359,20 @@ d('estúdio de vídeos (ponta a ponta)', () => {
     }, 60_000);
   });
 
+  it('postagem automática: exige destino, valida a data; quando o vídeo fica pronto o resultado do agendamento fica no projeto (sem Blob: explica e não derruba)', async () => {
+    await expect(create({ groupId: null, publishMode: 'NEXT_DAY' })).rejects.toThrow(/escolha o perfil, canal ou grupo/);
+    await expect(create({ publishMode: 'AT', publishAt: null })).rejects.toThrow(/data e hora de postagem/);
+    await expect(create({ publishMode: 'AT', publishAt: new Date(Date.now() - 1000) })).rejects.toThrow(/no futuro/);
+    const r = await create({ publishMode: 'NEXT_DAY', publishTime: '07:15', timezone: 'America/Sao_Paulo' });
+    expect(await db.prisma.videoProject.findUniqueOrThrow({ where: { id: r.id } })).toMatchObject({ publishMode: 'NEXT_DAY', publishTime: '07:15', timezone: 'America/Sao_Paulo' });
+    const p = await run(r.id);
+    expect(p.status).toBe('READY');
+    expect(p.publicationIds).toEqual([]);
+    expect(p.publishNote).toMatch(/^Sem agendar: /); // o grupo do teste não tem contas
+    expect((await create()).id).toBeTruthy(); // padrão do servidor: não agenda
+    expect((await db.prisma.videoProject.findFirstOrThrow({ orderBy: { createdAt: 'desc' } })).publishMode).toBe('NONE');
+  }, 60_000);
+
   it('antes de gastar: duração fora do limite, grupo/personagem inexistentes e saldo insuficiente são recusados', async () => {
     await expect(create({ targetSeconds: 2 })).rejects.toThrow(/entre 3 e 120/);
     await expect(create({ targetSeconds: 500 })).rejects.toThrow(/entre 3 e 120/);

@@ -292,25 +292,29 @@ model MediaAsset {
 }
 
 model Publication {
-  id           String          @id @default(cuid())
-  workspaceId  String
-  clientId     String?
-  projectId    String?
-  mediaAssetId String?
-  title        String?
-  body         String?
+  id             String          @id @default(cuid())
+  workspaceId    String
+  clientId       String?
+  projectId      String?
+  mediaAssetId   String?
+  title          String?
+  body           String?
   /// Grupos escolhidos no formulário (só referência: os destinos reais são os PublicationTarget).
-  groupIds     String[]        @default([])
+  groupIds       String[]        @default([])
   /// PUBLIC | PRIVATE
-  visibility   String          @default("PUBLIC")
-  kind         PublicationKind @default(POST)
+  visibility     String          @default("PUBLIC")
+  kind           PublicationKind @default(POST)
   /// Tags (YouTube) e capa/thumbnail (YouTube e Instagram), vindas do Estúdio de vídeos.
-  tags         String[]        @default([])
-  thumbnailUrl String?
-  scheduledAt  DateTime?
-  status       PostStatus      @default(DRAFT)
-  createdAt    DateTime        @default(now())
-  updatedAt    DateTime        @updatedAt
+  tags           String[]        @default([])
+  thumbnailUrl   String?
+  scheduledAt    DateTime?
+  /// Agendada sozinha quando o vídeo do Estúdio ficou pronto.
+  autoScheduled  Boolean         @default(false)
+  /// Vídeo do Estúdio que originou a publicação.
+  videoProjectId String?
+  status         PostStatus      @default(DRAFT)
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
 
   workspace Workspace           @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   client    Client?             @relation(fields: [clientId], references: [id], onDelete: SetNull)
@@ -319,6 +323,7 @@ model Publication {
   targets   PublicationTarget[]
 
   @@index([workspaceId, scheduledAt, status])
+  @@index([videoProjectId])
 }
 
 model PublicationTarget {
@@ -536,51 +541,63 @@ model Character {
 }
 
 model VideoProject {
-  id            String             @id @default(cuid())
-  workspaceId   String
-  groupId       String?
+  id             String             @id @default(cuid())
+  workspaceId    String
+  groupId        String?
   /// Perfil/canal para o qual o vídeo foi criado (define o personagem; pré-seleciona o destino ao publicar).
-  accountId     String?
-  characterId   String?
-  prompt        String             @db.Text
-  targetSeconds Int
+  accountId      String?
+  characterId    String?
+  prompt         String             @db.Text
+  targetSeconds  Int
   /// "9:16" ou "16:9"
-  aspect        String
-  status        VideoProjectStatus @default(QUEUED)
+  aspect         String
+  status         VideoProjectStatus @default(QUEUED)
   /// Texto curto do passo atual, para a tela.
-  step          String?
-  error         String?
-  titles        String[]           @default([])
-  selectedTitle String?
-  description   String?            @db.Text
-  tags          String[]           @default([])
-  hashtags      String[]           @default([])
-  thumbUrl      String?
-  thumbJobId    String?
-  thumbError    String?
-  finalUrl      String?
-  finalMediaId  String?
-  estimatedCost Decimal?           @db.Decimal(14, 6)
+  step           String?
+  error          String?
+  titles         String[]           @default([])
+  selectedTitle  String?
+  description    String?            @db.Text
+  tags           String[]           @default([])
+  hashtags       String[]           @default([])
+  thumbUrl       String?
+  thumbJobId     String?
+  thumbError     String?
+  finalUrl       String?
+  finalMediaId   String?
+  estimatedCost  Decimal?           @db.Decimal(14, 6)
   /// "AI" = só cenas de IA (Veo); "DOC" = documentário: pesquisa, narração, mídia real + IA, edição.
-  mode          String             @default("AI")
+  mode           String             @default("AI")
   /// DOC: de onde vêm as imagens/vídeos: "AI" | "STOCK" (internet) | "MIXED".
-  sourceMode    String             @default("MIXED")
+  sourceMode     String             @default("MIXED")
   /// DOC: estilo de edição (ver server/studio/styles.ts).
-  style         String             @default("documentary")
+  style          String             @default("documentary")
   /// DOC: voz da narração ("none" = sem narração).
-  voice         String?
+  voice          String?
   /// DOC: tema pesquisado: capítulos e fontes { outline, sources[] }.
-  research      Json?
+  research       Json?
   /// Créditos das mídias de terceiros usadas (vão na descrição).
-  credits       String[]           @default([])
+  credits        String[]           @default([])
   /// A IA lê o roteiro, reaproveita personagens da biblioteca pelo nome e cria os novos.
-  autoCast      Boolean            @default(true)
+  autoCast       Boolean            @default(true)
   /// Elenco do vídeo: [{ id, name, isNew, portrait: 'pending' | 'done' | 'none' }]. null = ainda não analisado.
-  cast          Json?
+  cast           Json?
+  /// Postagem automática quando o vídeo fica pronto: NONE (não agenda) | NEXT_DAY (dia seguinte, no horário padrão) | AT (data e hora escolhidas).
+  publishMode    String             @default("NONE")
+  /// NEXT_DAY: horário do dia seguinte, "HH:MM" no fuso do usuário.
+  publishTime    String             @default("08:30")
+  /// AT: instante escolhido (UTC).
+  publishAt      DateTime?
+  /// Fuso do usuário quando o vídeo foi pedido (para calcular "amanhã às 8h30").
+  timezone       String?
+  /// Publicações criadas automaticamente a partir deste vídeo.
+  publicationIds String[]           @default([])
+  /// O que o agendamento automático fez (ou por que não conseguiu), para a tela.
+  publishNote    String?
   /// Trava de execução: quem avança o projeto (cron ou navegador) reserva por alguns minutos.
-  lockedUntil   DateTime?
-  createdAt     DateTime           @default(now())
-  updatedAt     DateTime           @updatedAt
+  lockedUntil    DateTime?
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
 
   workspace Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   group     AccountGroup?  @relation(fields: [groupId], references: [id], onDelete: SetNull)
