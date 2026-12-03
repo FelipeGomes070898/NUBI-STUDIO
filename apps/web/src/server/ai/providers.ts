@@ -2,6 +2,7 @@ import { prisma, Prisma, type AIAdapterType, type AIModality, type AIProviderKin
 import { decryptSecret, encryptSecret, secretHint } from '../crypto';
 import { UserError } from '../errors';
 import { createAdapter } from './adapters';
+import { defaultFor } from './defaults';
 import { defaultBaseUrl } from './presets';
 import { parsePricing } from './pricing';
 import { TASK_MODALITY, type ModelPricing } from './types';
@@ -85,8 +86,9 @@ export async function testProvider(workspaceId: string, providerId: string) {
 }
 
 /**
- * Importa o catálogo do provedor. Modelos novos entram DESATIVADOS (o roteamento automático nunca usa
- * um modelo que você não habilitou). Modelos já existentes preservam modalidades e ativação editadas
+ * Importa o catálogo do provedor. Modelos conhecidos (Claude, Gemini/Veo/Imagen, Grok, ChatGPT) já entram com a
+ * configuração recomendada (modalidade, preço de referência e ativado quando é uma boa escolha padrão); os
+ * demais entram DESATIVADOS (o roteamento automático nunca usa um modelo que você não habilitou). Modelos já existentes preservam modalidades e ativação editadas
  * por você; o preço só é atualizado se ele veio do próprio catálogo (não se foi informado manualmente).
  */
 export async function syncProviderModels(workspaceId: string, providerId: string) {
@@ -106,15 +108,17 @@ export async function syncProviderModels(workspaceId: string, providerId: string
     for (const d of discovered) {
       const cur = existing.get(d.providerModelId);
       if (!cur) {
+        const rec = defaultFor(provider.adapter, d.providerModelId);
+        const pricing = d.pricing ?? rec?.pricing;
         await tx.aIModel.create({
           data: {
             providerId,
             providerModelId: d.providerModelId,
             displayName: d.displayName,
-            modalities: d.modalities,
-            pricing: (d.pricing as Prisma.InputJsonValue) ?? undefined,
-            pricingSource: d.pricing ? 'PROVIDER' : null,
-            isActive: false,
+            modalities: rec?.modalities ?? d.modalities,
+            pricing: (pricing as Prisma.InputJsonValue) ?? undefined,
+            pricingSource: d.pricing ? 'PROVIDER' : rec ? 'PRESET' : null,
+            isActive: rec?.activate ?? false,
           },
         });
         created++;
@@ -130,6 +134,35 @@ export async function syncProviderModels(workspaceId: string, providerId: string
     await tx.aIProvider.update({ where: { id: providerId }, data: { lastSyncedAt: new Date(), lastTestedAt: new Date(), lastTestOk: true, lastTestError: null } });
   });
   return { total: discovered.length, created, updated };
+}
+
+/**
+ * Aplica a configuração recomendada aos modelos conhecidos deste provedor: modalidade certa, ativa os que são boa
+ * escolha padrão e põe o preço de referência onde ainda não há preço. Nunca desativa nem apaga preço informado por você.
+ */
+export async function applyRecommendedDefaults(workspaceId: string, providerId: string) {
+  const provider = await prisma.aIProvider.findFirst({ where: { id: providerId, workspaceId } });
+  if (!provider) throw new UserError('Provedor não encontrado.');
+  const models = await prisma.aIModel.findMany({ where: { providerId } });
+  let configured = 0;
+  let activated = 0;
+  for (const m of models) {
+    const rec = defaultFor(provider.adapter, m.providerModelId);
+    if (!rec) continue;
+    const addPrice = !m.pricing;
+    const turnOn = rec.activate && !m.isActive;
+    await prisma.aIModel.update({
+      where: { id: m.id },
+      data: {
+        modalities: rec.modalities,
+        ...(turnOn ? { isActive: true } : {}),
+        ...(addPrice ? { pricing: rec.pricing as Prisma.InputJsonValue, pricingSource: 'PRESET' } : {}),
+      },
+    });
+    configured++;
+    if (turnOn) activated++;
+  }
+  return { configured, activated };
 }
 
 export async function setProviderActive(workspaceId: string, providerId: string, isActive: boolean) {

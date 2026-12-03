@@ -40,22 +40,42 @@ describe('GoogleGeminiAdapter', () => {
     expect((await gem().healthCheck()).ok).toBe(true);
     expect(log[0]!.headers['x-goog-api-key']).toBe('AIza-test-key-123');
     expect(log[0]!.path).not.toContain('AIza');
-    expect(gem().supports).toEqual({ TEXT: true, IMAGE: false, AUDIO: false, VIDEO: true });
-    await expect(gem().generateImage({ model: 'm', prompt: 'p' })).rejects.toThrow(/não gera imagens/);
+    expect(gem().supports).toEqual({ TEXT: true, IMAGE: true, AUDIO: false, VIDEO: true });
+    await expect(gem().generateSpeech()).rejects.toThrow(/não gera narração/);
   });
 
-  it('lista modelos: Veo vira VÍDEO, Gemini vira TEXTO; ignora embeddings/imagem; segue paginação', async () => {
+  it('lista modelos: Veo vira VÍDEO, Gemini vira TEXTO, Gemini Image/Imagen viram IMAGEM; ignora embeddings; segue paginação', async () => {
     handler = (req, _b, res) => {
       if (req.url!.includes('pageToken=P2')) return json(res, 200, { models: [{ name: 'models/gemini-2.5-pro', displayName: 'Gemini 2.5 Pro', supportedGenerationMethods: ['generateContent'] }] });
       json(res, 200, { models: [
         { name: 'models/veo-3.0-generate-001', displayName: 'Veo 3', supportedGenerationMethods: ['predictLongRunning'] },
         { name: 'models/text-embedding-004', supportedGenerationMethods: ['embedContent'] },
         { name: 'models/gemini-2.5-flash-image', supportedGenerationMethods: ['generateContent'] },
+        { name: 'models/imagen-4.0-generate-001', supportedGenerationMethods: ['predict'] },
       ], nextPageToken: 'P2' });
     };
     const m = await gem().listModels();
-    expect(m.map((x) => `${x.providerModelId}:${x.modalities}`)).toEqual(['veo-3.0-generate-001:VIDEO', 'gemini-2.5-pro:TEXT']);
+    expect(m.map((x) => `${x.providerModelId}:${x.modalities}`)).toEqual(['veo-3.0-generate-001:VIDEO', 'gemini-2.5-flash-image:IMAGE', 'imagen-4.0-generate-001:IMAGE', 'gemini-2.5-pro:TEXT']);
     expect(m[0]!.displayName).toBe('Veo 3');
+  });
+
+  it('gera imagem com Gemini Image (com a imagem do personagem) e com Imagen; bloqueio vira erro claro', async () => {
+    handler = (_r, _b, res) => json(res, 200, { candidates: [{ content: { parts: [{ text: 'ok' }, { inlineData: { mimeType: 'image/png', data: PNG.toString('base64') } }] } }] });
+    const r = await gem().generateImage({ model: 'gemini-2.5-flash-image', prompt: 'um gato', aspectRatio: '9:16', referenceImageUrls: [`${base}/ref.png`] });
+    expect(r).toEqual({ images: [{ b64: PNG.toString('base64') }], referenceUsed: true });
+    const call = log.find((l) => l.path.endsWith('gemini-2.5-flash-image:generateContent'))!;
+    expect(call.body.generationConfig).toEqual({ responseModalities: ['TEXT', 'IMAGE'], imageConfig: { aspectRatio: '9:16' } });
+    expect(call.body.contents[0].parts[1].inlineData).toEqual({ mimeType: 'image/png', data: PNG.toString('base64') });
+
+    handler = (_r, _b, res) => json(res, 200, { predictions: [{ bytesBase64Encoded: 'AAA' }, { bytesBase64Encoded: 'BBB' }] });
+    const im = await gem().generateImage({ model: 'imagen-4.0-generate-001', prompt: 'x', imageCount: 2, aspectRatio: '16:9' });
+    expect(im.images).toEqual([{ b64: 'AAA' }, { b64: 'BBB' }]);
+    expect(log.at(-1)!.body).toEqual({ instances: [{ prompt: 'x' }], parameters: { sampleCount: 2, aspectRatio: '16:9' } });
+
+    handler = (_r, _b, res) => json(res, 200, { candidates: [{ content: { parts: [{ text: 'Não posso criar isso.' }] } }] });
+    await expect(gem().generateImage({ model: 'gemini-3.1-flash-lite-preview', prompt: 'x' })).rejects.toThrow(/não devolveu imagem: Não posso criar isso/);
+    handler = (_r, _b, res) => json(res, 200, { predictions: [] });
+    await expect(gem().generateImage({ model: 'imagen-4.0-generate-001', prompt: 'x' })).rejects.toThrow(/Imagen não devolveu/);
   });
 
   it('gera texto lendo o uso; resposta bloqueada vira erro claro', async () => {

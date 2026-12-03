@@ -41,6 +41,7 @@ export function NewProjectForm({ groups, characters, video, readiness, clipSecon
         <div className="flash flashErr" role="alert">
           <strong>Falta ativar uma IA para gerar vídeos.</strong> Ainda não há modelo ativo para: {missing.map((m) => m.label).join(', ')}.
           {' '}Em <Link href="/ai">Central de IA</Link> conecte um provedor (Claude, Google Gemini/Veo, Grok ou ChatGPT) com a chave de API, clique em sincronizar, <strong>marque os modelos</strong> que quer usar (texto/roteiro, imagem e vídeo) e informe o preço de cada um.
+          {missing.some((m) => m.task === 'IMAGE') && <><br /><strong>Imagem (thumbnail e personagem):</strong> com a chave do Google, clique em <em>Sincronizar</em> de novo na Central de IA e ative um modelo de imagem (ex.: <code>gemini-2.5-flash-image</code> ou um <code>imagen-…</code>) marcando <strong>Imagem</strong>. Modelos só de texto, como o Gemini Flash Lite, não geram imagem.</>}
           <ul style={{ margin: '6px 0 0', paddingLeft: 18 }}>
             {readiness.map((r) => <li key={r.task}>{r.ok ? '✓' : '✗'} {r.label}{r.ok ? <span className="dim"> — {r.model}</span> : ' — sem modelo ativo'}</li>)}
           </ul>

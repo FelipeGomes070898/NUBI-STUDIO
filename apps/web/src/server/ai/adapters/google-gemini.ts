@@ -25,10 +25,11 @@ export interface GeminiOptions {
 
 /**
  * API do Google (chave do AI Studio): texto (Gemini) e vídeo (Veo, assíncrono: envia → consulta → baixa).
- * Imagem e áudio NÃO são executados por este adapter (use o gateway OpenAI-compatível para isso).
+ * Imagem: modelos Gemini Image (generateContent com saída de imagem, aceitam a imagem do personagem) e Imagen (predict).
+ * Áudio (narração) NÃO é executado por este adapter.
  */
 export class GoogleGeminiAdapter implements AIProviderAdapter {
-  readonly supports: Record<AIModality, boolean> = { TEXT: true, IMAGE: false, AUDIO: false, VIDEO: true };
+  readonly supports: Record<AIModality, boolean> = { TEXT: true, IMAGE: true, AUDIO: false, VIDEO: true };
 
   private readonly base: string;
   private readonly key: string;
@@ -67,7 +68,9 @@ export class GoogleGeminiAdapter implements AIProviderAdapter {
         const methods: string[] = Array.isArray(m.supportedGenerationMethods) ? m.supportedGenerationMethods : [];
         const modalities: AIModality[] = [];
         if (methods.includes('predictLongRunning') && /veo/i.test(id)) modalities.push('VIDEO');
-        else if (methods.includes('generateContent') && !/image|tts|embedding|aqa/i.test(id)) modalities.push('TEXT');
+        else if (methods.includes('predict') && /^imagen/i.test(id)) modalities.push('IMAGE');
+        else if (methods.includes('generateContent') && /image/i.test(id) && !/tts|embedding|aqa/i.test(id)) modalities.push('IMAGE');
+        else if (methods.includes('generateContent') && !/tts|embedding|aqa/i.test(id)) modalities.push('TEXT');
         if (modalities.length) out.push({ providerModelId: id, displayName: typeof m.displayName === 'string' && m.displayName ? m.displayName : id, modalities });
       }
       token = typeof j.nextPageToken === 'string' ? j.nextPageToken : '';
@@ -89,8 +92,40 @@ export class GoogleGeminiAdapter implements AIProviderAdapter {
     return { text, inputTokens: n(j.usageMetadata?.promptTokenCount), outputTokens: n(j.usageMetadata?.candidatesTokenCount) };
   }
 
-  async generateImage(_req: { model: string; prompt: string } & GenerationParams): Promise<ImageResult> {
-    throw new ProviderError('Este provedor não gera imagens. Use o gateway OpenAI-compatível para imagens.');
+  /** Imagem: Imagen (predict) ou Gemini Image (generateContent). O personagem vai como imagem de referência no Gemini Image. */
+  async generateImage(req: { model: string; prompt: string } & GenerationParams): Promise<ImageResult> {
+    const count = Math.min(Math.max(req.imageCount ?? 1, 1), 4);
+    const model = encodeURIComponent(req.model);
+    if (/^imagen/i.test(req.model)) {
+      const j = await this.call('POST', `models/${model}:predict`, {
+        instances: [{ prompt: req.prompt }],
+        parameters: { sampleCount: count, ...(req.aspectRatio ? { aspectRatio: req.aspectRatio } : {}) },
+      });
+      const images = (Array.isArray(j.predictions) ? j.predictions : []).flatMap((p: any) => (typeof p?.bytesBase64Encoded === 'string' ? [{ b64: p.bytesBase64Encoded as string }] : []));
+      if (!images.length) throw new ProviderError('O Imagen não devolveu imagem (a resposta pode ter sido bloqueada pelos filtros de segurança). Reescreva o pedido.');
+      return { images };
+    }
+    const refs = await Promise.all((req.referenceImageUrls ?? []).slice(0, 3).map((u) => this.fetchReference(u).catch(() => null)));
+    const refParts = refs.flatMap((r) => (r ? [{ inlineData: { mimeType: r.mime, data: Buffer.from(r.bytes).toString('base64') } }] : []));
+    const images: Array<{ b64: string }> = [];
+    let lastText = '';
+    for (let i = 0; i < count; i++) {
+      const j = await this.call('POST', `models/${model}:generateContent`, {
+        ...(req.system ? { systemInstruction: { parts: [{ text: req.system }] } } : {}),
+        contents: [{ role: 'user', parts: [{ text: req.prompt }, ...refParts] }],
+        generationConfig: { responseModalities: ['TEXT', 'IMAGE'], ...(req.aspectRatio ? { imageConfig: { aspectRatio: req.aspectRatio } } : {}) },
+      });
+      const parts: any[] = j.candidates?.[0]?.content?.parts ?? [];
+      for (const p of parts) {
+        const d = p?.inlineData ?? p?.inline_data;
+        if (typeof d?.data === 'string' && /^image\//.test(String(d.mimeType ?? d.mime_type ?? 'image/png'))) images.push({ b64: d.data });
+        else if (typeof p?.text === 'string') lastText = p.text;
+      }
+    }
+    if (!images.length) {
+      throw new ProviderError(`O modelo "${req.model}" não devolveu imagem${lastText ? `: ${lastText.replace(/\s+/g, ' ').slice(0, 160)}` : ' (a resposta pode ter sido bloqueada ou o modelo não gera imagens; use um modelo "Image", como gemini-2.5-flash-image, ou um Imagen)'}.`);
+    }
+    return { images, referenceUsed: refParts.length > 0 };
   }
 
   async generateSpeech(): Promise<AudioResult> {

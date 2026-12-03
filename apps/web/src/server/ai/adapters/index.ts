@@ -7,7 +7,7 @@ import type { AIProviderAdapter } from '../types';
 /** Quais modalidades cada tipo de adapter sabe executar (usado pelo roteamento, sem instanciar nada). */
 export const ADAPTER_SUPPORT: Record<AIAdapterType, Record<AIModality, boolean>> = {
   OPENAI_COMPATIBLE: { TEXT: true, IMAGE: true, AUDIO: true, VIDEO: false },
-  GOOGLE_GEMINI: { TEXT: true, IMAGE: false, AUDIO: false, VIDEO: true },
+  GOOGLE_GEMINI: { TEXT: true, IMAGE: true, AUDIO: false, VIDEO: true },
   ANTHROPIC: { TEXT: true, IMAGE: false, AUDIO: false, VIDEO: false },
 };
 

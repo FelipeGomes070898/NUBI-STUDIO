@@ -8,7 +8,7 @@ import { parsePricing } from '@/server/ai/pricing';
 import { TASK_LABEL, TASK_MODALITY } from '@/server/ai/types';
 import { getWorkspace } from '@/server/workspace';
 import {
-  activateModelAction, createPresetAction, createProviderAction, deleteProviderAction, primaryProviderAction, rotateKeyAction, saveModelAction, savePreferenceAction, syncModelsAction, testProviderAction, toggleProviderAction,
+  activateModelAction, applyDefaultsAction, createPresetAction, createProviderAction, deleteProviderAction, primaryProviderAction, rotateKeyAction, saveModelAction, savePreferenceAction, syncModelsAction, testProviderAction, toggleProviderAction,
 } from './actions';
 
 export const dynamic = 'force-dynamic';
@@ -64,7 +64,7 @@ export default async function AIPage({ searchParams }: { searchParams: Search })
                 </div>
               </div>
               <div className="noflex" style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                {[['Testar conexão', testProviderAction], ['Sincronizar modelos', syncModelsAction]].map(([label, action]) => (
+                {[['Testar conexão', testProviderAction], ['Sincronizar modelos', syncModelsAction], ['Aplicar configuração recomendada', applyDefaultsAction]].map(([label, action]) => (
                   <form key={String(label)} action={action as (fd: FormData) => Promise<void>}><input type="hidden" name="entityId" value={p.id} /><button className="small">{String(label)}</button></form>
                 ))}
                 {!p.isPrimary && p.isActive && <form action={primaryProviderAction}><input type="hidden" name="entityId" value={p.id} /><button className="secondary small">Tornar principal</button></form>}
@@ -162,7 +162,7 @@ export default async function AIPage({ searchParams }: { searchParams: Search })
                 <summary>
                   <strong style={{ color: 'var(--text)' }}>{m.displayName}</strong> <span className="dim">{m.provider.name} · {m.providerModelId}</span>{' '}
                   {m.modalities.map((x) => <span className="badge" key={x}>{MOD_LABEL[x]}</span>)}
-                  {m.pricing ? <span className="badge ok">preço {m.pricingSource === 'MANUAL' ? 'manual' : 'do catálogo'}</span> : <span className="badge warn">sem preço</span>}
+                  {m.pricing ? <span className="badge ok">preço {m.pricingSource === 'MANUAL' ? 'manual' : m.pricingSource === 'PRESET' ? 'de referência (confira)' : 'do catálogo'}</span> : <span className="badge warn">sem preço</span>}
                 </summary>
                 <form action={saveModelAction} className="stack">
                   <input type="hidden" name="entityId" value={m.id} />

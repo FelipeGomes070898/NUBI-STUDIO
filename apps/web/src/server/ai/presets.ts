@@ -19,8 +19,8 @@ export const PRESETS: ProviderPreset[] = [
   },
   {
     id: 'veo', name: 'Google Gemini / Veo 3', adapter: 'GOOGLE_GEMINI', baseUrl: 'https://generativelanguage.googleapis.com',
-    keyUrl: 'https://aistudio.google.com/apikey', does: ['TEXT', 'VIDEO'],
-    note: 'Vídeo com o Veo 3 (e texto com o Gemini). A geração de vídeo exige faturamento ativo no Google AI Studio.',
+    keyUrl: 'https://aistudio.google.com/apikey', does: ['TEXT', 'IMAGE', 'VIDEO'],
+    note: 'Vídeo com o Veo 3, imagens (Gemini Image e Imagen, com o personagem de referência) e texto com o Gemini. Vídeo e imagem exigem faturamento ativo no Google AI Studio.',
   },
   {
     id: 'grok', name: 'Grok (xAI)', adapter: 'OPENAI_COMPATIBLE', baseUrl: 'https://api.x.ai/v1',

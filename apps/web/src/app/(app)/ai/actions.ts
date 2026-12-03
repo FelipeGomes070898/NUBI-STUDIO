@@ -3,7 +3,7 @@ import type { AIModality, AITask } from '@social-manager/db';
 import { run } from '@/lib/action';
 import { bool, oneOf, str } from '@/lib/form';
 import {
-  createProvider, deleteProvider, rotateProviderKey, saveTaskPreference, setPrimaryProvider, setProviderActive, syncProviderModels, testProvider, updateModel,
+  applyRecommendedDefaults, createProvider, deleteProvider, rotateProviderKey, saveTaskPreference, setPrimaryProvider, setProviderActive, syncProviderModels, testProvider, updateModel,
 } from '@/server/ai/providers';
 import { PRESETS } from '@/server/ai/presets';
 import { UserError, userMessage } from '@/server/errors';
@@ -27,7 +27,7 @@ export async function createPresetAction(fd: FormData) {
     const { id } = await createProvider({ workspaceId: ws, name: preset.name, kind: 'DIRECT', adapter: preset.adapter, baseUrl: preset.baseUrl, apiKey: str(fd, 'apiKey') });
     try {
       const r = await syncProviderModels(ws, id);
-      return `${preset.name} conectado: ${r.total} modelos importados. Agora ative (marque) os modelos que quer usar em "4. Catálogo" e escolha-os em "2. Modelo por tarefa".`;
+      return `${preset.name} conectado: ${r.total} modelos importados e os recomendados já ficaram configurados e ativos, com preço de referência (confira o preço na página do provedor). Ajuste em "3. Modelos ativos" se quiser.`;
     } catch (e) {
       return `${preset.name} cadastrado, mas não consegui importar os modelos agora (${userMessage(e)}). Use "Testar conexão" e "Sincronizar modelos".`;
     }
@@ -46,6 +46,13 @@ export async function syncModelsAction(fd: FormData) {
   await run('/ai', async (ws) => {
     const r = await syncProviderModels(ws, str(fd, 'entityId'));
     return `${r.total} modelos no catálogo: ${r.created} novos (desativados até você habilitar), ${r.updated} já existentes.`;
+  });
+}
+
+export async function applyDefaultsAction(fd: FormData) {
+  await run('/ai', async (ws) => {
+    const r = await applyRecommendedDefaults(ws, str(fd, 'entityId'));
+    return r.configured ? `Configuração recomendada aplicada: ${r.configured} modelo(s) ajustados, ${r.activated} ativado(s) agora. Preços são de referência: confira na página do provedor.` : 'Nenhum modelo conhecido neste provedor. Use "Sincronizar modelos" primeiro.';
   });
 }
 
