@@ -14,6 +14,8 @@ import { ProgressDriver } from './ProgressDriver';
 export const dynamic = 'force-dynamic';
 export const maxDuration = 300; // a tela avança o projeto enquanto está aberta
 
+const STYLE_LABEL: Record<string, string> = { documentary: 'Documentário', dynamic: 'Curiosidades', cinematic: 'Cinematográfico' };
+const SOURCE = { STOCK: 'internet', AI: 'imagem de IA', CARD: 'cartão de texto' } as Record<string, string>;
 const SCENE = { PENDING: ['na fila', 'off'], SUBMITTED: ['gerando', 'warn'], DONE: ['pronta', 'ok'], FAILED: ['falhou', 'err'] } as const;
 
 export default async function ProjectPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Search }) {
@@ -41,7 +43,9 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
       <div className="grid g4" style={{ marginTop: 10 }}>
         <div className="stat"><small>Andamento</small><strong style={{ fontSize: 15 }}>{p.step ?? '—'}</strong><span>{done}/{p.scenes.length} cenas prontas</span></div>
         <div className="stat"><small>Duração / formato</small><strong style={{ fontSize: 18 }}>{p.targetSeconds}s · {p.aspect}</strong><span>{p.scenes.map((s) => `${s.seconds}s`).join(' + ')}</span></div>
-        <div className="stat"><small>Personagem fixo</small><strong style={{ fontSize: 15 }}>{p.character?.name ?? 'nenhum'}</strong><span>{p.group?.name ?? 'sem grupo'}</span></div>
+        {p.mode === 'DOC'
+          ? <div className="stat"><small>Vídeo longo</small><strong style={{ fontSize: 15 }}>{STYLE_LABEL[p.style] ?? p.style}</strong><span>{({ MIXED: 'internet + IA', STOCK: 'só internet', AI: 'só imagens de IA' } as Record<string, string>)[p.sourceMode]} · {p.voice === 'tts' ? 'com narração' : 'texto na tela'}</span></div>
+          : <div className="stat"><small>Personagem fixo</small><strong style={{ fontSize: 15 }}>{p.character?.name ?? 'nenhum'}</strong><span>{p.group?.name ?? 'sem grupo'}</span></div>}
         <div className="stat"><small>Custo</small><strong style={{ fontSize: 18 }}>{usd(p.spent)}</strong><span>máx. estimado {p.estimatedCost ? usd(p.estimatedCost.toString()) : '—'}{p.reserved.gt(0) ? ` · retido ${usd(p.reserved)}` : ''}</span></div>
       </div>
 
@@ -122,10 +126,10 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
         </div>
       )}
 
-      <div className="section"><div><h2>Cenas</h2><p>Cada cena leva a descrição do personagem fixo. O Google gera os clipes; o sistema junta tudo no final.</p></div></div>
+      <div className="section"><div><h2>Cenas</h2><p>{p.mode === 'DOC' ? 'Cada cena usa um vídeo ou foto da internet (com crédito), uma imagem de IA ou um cartão de texto; o sistema edita cada uma e junta tudo no final.' : 'Cada cena leva a descrição do personagem fixo. O Google gera os clipes; o sistema junta tudo no final.'}</p></div></div>
       <div className="card" style={{ padding: 0 }}>
         <table>
-          <thead><tr><th>#</th><th>Duração</th><th>Status</th><th>Quem aparece</th><th>Prompt da cena</th></tr></thead>
+          <thead><tr><th>#</th><th>Duração</th><th>Status</th><th>Quem aparece</th><th>{p.mode === 'DOC' ? 'Narração / mídia' : 'Prompt da cena'}</th></tr></thead>
           <tbody>
             {p.scenes.map((s) => {
               const [l, t] = SCENE[s.status];
@@ -135,7 +139,7 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
                   <td>{s.seconds}s</td>
                   <td><span className={`badge ${t}`}>{l}</span>{s.error && <div style={{ fontSize: 12, marginTop: 4, color: 'var(--err)' }}>{s.error}</div>}</td>
                   <td style={{ fontSize: 12 }}>{s.castNames.length ? s.castNames.join(', ') : <span className="dim">—</span>}</td>
-                  <td>{s.prompt ? <details><summary>ver prompt</summary><pre className="out">{s.prompt}</pre></details> : <span className="dim">aguardando o roteiro</span>}</td>
+                  <td>{p.mode === 'DOC' ? <><div style={{ fontSize: 13 }}>{s.narration}</div><div className="dim" style={{ fontSize: 11, marginTop: 3 }}>{s.status === 'DONE' ? `fonte: ${SOURCE[s.kind] ?? s.kind}${s.credit ? ` · ${s.credit}` : ''}` : `busca: ${s.query ?? ''} (${s.mediaKind === 'video' ? 'vídeo' : 'foto'})`}</div></> : s.prompt ? <details><summary>ver prompt</summary><pre className="out">{s.prompt}</pre></details> : <span className="dim">aguardando o roteiro</span>}</td>
                 </tr>
               );
             })}

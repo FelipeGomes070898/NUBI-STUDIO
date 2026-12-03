@@ -15,7 +15,10 @@ import { storeOutput } from '../outputs';
 import { mediaStore } from '../storage';
 import { autoSchedulePublication, DEFAULT_POST_TIME, type PublishMode } from '../publishing/auto';
 import { isValidClock, isValidTimeZone } from '../publishing/time';
-import { fitImage, renderFinal } from './render';
+import { collectCredits, docPlanStep, docSceneStep, withCredits, type DocDeps } from './doc';
+import { docChapterCount, docSceneCount, maxDocSeconds } from './docPrompts';
+import { styleOf, STYLES } from './styles';
+import { concatSegments, fitImage, renderFinal } from './render';
 import {
   MAX_PROMPT_CHARS, NEGATIVE_PROMPT, allowedClipSeconds, castInScene, castPrompt, copyPrompt, matchLibrary, maxStudioScenes, maxStudioSeconds, parseCast, parseCopy, parsePlanScenes, parseScript, planDurations, planPrompt, planScript, portraitPrompt, sceneVideoPrompt, thumbPrompt, type CharacterInfo, type DetectedCharacter,
 } from './prompts';
@@ -26,12 +29,14 @@ const MAX_IN_FLIGHT = 3;
 const THUMB_MAX_BYTES = 2 * 1024 * 1024;
 
 export interface PipelineDeps {
+  /** Modo Documentário: troca as fontes de pesquisa e de mídia (testes). */
+  doc?: DocDeps;
   sleep?: (ms: number) => Promise<void>;
   render?: typeof renderFinal;
 }
 const wait = (d: PipelineDeps) => d.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
 
-type Full = VideoProject & {
+export type Full = VideoProject & {
   scenes: VideoScene[];
   character: { name: string; description: string; referenceUrls: string[]; age: string | null } | null;
   group: { clientId: string | null; defaultFormat: string } | null;
@@ -76,14 +81,13 @@ async function routeEstimate(workspaceId: string, task: Parameters<typeof planRo
   }
 }
 
-export interface Readiness { task: 'SCRIPT' | 'CAPTION' | 'IMAGE' | 'VIDEO'; label: string; ok: boolean; model?: string; problem?: string }
+export interface Readiness { task: 'SCRIPT' | 'CAPTION' | 'IMAGE' | 'VIDEO' | 'NARRATION'; label: string; ok: boolean; model?: string; problem?: string }
 
 /** Confere, ANTES de o usuário clicar em Gerar, se existe modelo ativo para cada etapa do Estúdio. */
-export async function studioReadiness(workspaceId: string): Promise<Readiness[]> {
-  const tasks = ['SCRIPT', 'CAPTION', 'IMAGE', 'VIDEO'] as const;
+export async function studioReadiness(workspaceId: string, tasks: ReadonlyArray<Readiness['task']> = ['SCRIPT', 'CAPTION', 'IMAGE', 'VIDEO']): Promise<Readiness[]> {
   return Promise.all(tasks.map(async (task): Promise<Readiness> => {
     try {
-      const r = await routeEstimate(workspaceId, task, { prompt: 'x', params: task === 'VIDEO' ? { durationSec: 1 } : task === 'IMAGE' ? { imageCount: 1 } : { maxOutputTokens: 500 } });
+      const r = await routeEstimate(workspaceId, task, { prompt: 'x', params: task === 'VIDEO' ? { durationSec: 1 } : task === 'IMAGE' ? { imageCount: 1 } : task === 'NARRATION' ? {} : { maxOutputTokens: 500 } });
       return { task, label: TASK_LABEL[task], ok: true, model: r.model };
     } catch (e) {
       if (e instanceof UserError) return { task, label: TASK_LABEL[task], ok: false, problem: 'nenhum modelo ativo' };
@@ -93,24 +97,42 @@ export async function studioReadiness(workspaceId: string): Promise<Readiness[]>
 }
 
 /** Custo máximo do vídeo inteiro (roteiro + textos + thumbnail + clipes) e checagem de saldo ANTES de gastar qualquer coisa. */
-export async function estimateProject(workspaceId: string, o: { idea: string; durations: number[]; scriptMode?: boolean; autoCast?: boolean }) {
+export async function estimateProject(workspaceId: string, o: { idea: string; durations: number[]; scriptMode?: boolean; autoCast?: boolean; doc?: { scenes: number; seconds: number; sourceMode: string; voice: boolean } }) {
   const totalSeconds = o.durations.reduce((a, b) => a + b, 0);
-  const items = [
-    { task: 'SCRIPT' as const, req: { prompt: o.idea, params: { maxOutputTokens: scriptTokens(o.durations.length) } } },
-    { task: 'CAPTION' as const, req: { prompt: o.idea, params: { maxOutputTokens: 1000 } } },
-    { task: 'IMAGE' as const, req: { prompt: o.idea, params: { imageCount: 1 } } },
-    { task: 'VIDEO' as const, req: { prompt: o.idea, params: { durationSec: totalSeconds } } },
-    // elenco: uma leitura do roteiro + (no máximo) 3 retratos de personagens novos
-    ...(o.autoCast === false ? [] : [
-      { task: 'SCRIPT' as const, req: { prompt: o.idea, params: { maxOutputTokens: 1800 } } },
-      ...[0, 1, 2].map(() => ({ task: 'IMAGE' as const, req: { prompt: 'retrato do personagem', params: { imageCount: 1 } } })),
-    ]),
-  ];
+  type Item = { task: Parameters<typeof planRoute>[0]['task']; req: Parameters<typeof planRoute>[0]['request']; optional?: boolean };
+  const items: Item[] = o.doc
+    ? [
+        // estrutura + um chamado por capítulo; textos; thumbnail (opcional: sem modelo de imagem o vídeo sai sem ela); imagens de IA; narração
+        ...Array.from({ length: 1 + docChapterCount(o.doc.scenes) }, (): Item => ({ task: 'SCRIPT', req: { prompt: o.idea, params: { maxOutputTokens: 5300 } } })),
+        { task: 'CAPTION', req: { prompt: o.idea, params: { maxOutputTokens: 1000 } } },
+        { task: 'IMAGE', req: { prompt: o.idea, params: { imageCount: 1 } }, optional: o.doc.sourceMode === 'STOCK' },
+        ...(o.doc.sourceMode === 'AI' || o.doc.sourceMode === 'MIXED'
+          ? [{ task: 'IMAGE' as const, req: { prompt: o.idea, params: { imageCount: o.doc.sourceMode === 'AI' ? o.doc.scenes : Math.ceil(o.doc.scenes / 3) } }, optional: o.doc.sourceMode === 'MIXED' }]
+          : []),
+        ...(o.doc.voice ? [{ task: 'NARRATION' as const, req: { prompt: 'x'.repeat(Math.round(o.doc.seconds * 15)), params: {} } }] : []),
+      ]
+    : [
+        { task: 'SCRIPT', req: { prompt: o.idea, params: { maxOutputTokens: scriptTokens(o.durations.length) } } },
+        { task: 'CAPTION', req: { prompt: o.idea, params: { maxOutputTokens: 1000 } } },
+        { task: 'IMAGE', req: { prompt: o.idea, params: { imageCount: 1 } } },
+        { task: 'VIDEO', req: { prompt: o.idea, params: { durationSec: totalSeconds } } },
+        // elenco: uma leitura do roteiro + (no máximo) 3 retratos de personagens novos
+        ...(o.autoCast === false ? [] : [
+          { task: 'SCRIPT' as const, req: { prompt: o.idea, params: { maxOutputTokens: 1800 } } },
+          ...[0, 1, 2].map((): Item => ({ task: 'IMAGE', req: { prompt: 'retrato do personagem', params: { imageCount: 1 } } })),
+        ]),
+      ];
   const wallet = await prisma.wallet.findUniqueOrThrow({ where: { workspaceId } });
   let total = new Decimal(0);
   const parts: Record<string, { model: string; cost: Decimal | null }> = {};
   for (const it of items) {
-    const r = await routeEstimate(workspaceId, it.task, it.req);
+    let r: Awaited<ReturnType<typeof routeEstimate>>;
+    try {
+      r = await routeEstimate(workspaceId, it.task, it.req);
+    } catch (e) {
+      if (it.optional && e instanceof UserError) continue; // sem modelo para uma etapa opcional: segue sem ela
+      throw e;
+    }
     if (r.estimate === null && !wallet.allowUnpricedModels) {
       throw new UserError(`O modelo "${r.model}" (${TASK_LABEL[it.task]}) não tem preço cadastrado. Informe o preço em Central de IA → Modelos para o custo poder ser controlado.`);
     }
@@ -142,6 +164,14 @@ export interface CreateProjectInput {
   publishAt?: Date | null;
   /** Fuso do usuário (para "amanhã às 8h30" ser o amanhã dele). */
   timezone?: string;
+  /** "AI" (padrão) = cenas de vídeo de IA (Veo); "DOC" = vídeo longo montado com mídia real da internet, imagens de IA e narração opcional. */
+  mode?: 'AI' | 'DOC';
+  /** DOC: de onde vêm as imagens/vídeos: STOCK (internet), AI (imagens de IA) ou MIXED (internet e, se faltar, IA). */
+  sourceMode?: 'STOCK' | 'AI' | 'MIXED';
+  /** DOC: estilo de edição (chave de STYLES). */
+  style?: string;
+  /** DOC: "none" (texto na tela) ou "tts" (narração por IA). */
+  voice?: string;
 }
 
 export async function createVideoProject(input: CreateProjectInput) {
@@ -150,11 +180,15 @@ export async function createVideoProject(input: CreateProjectInput) {
   if (prompt.length > MAX_PROMPT_CHARS) throw new UserError(`O texto passa de ${MAX_PROMPT_CHARS} caracteres.`);
   const max = maxStudioSeconds();
 
-  // Roteiro pronto (CENA 01 … Duração: N segundos): as cenas e as durações vêm do próprio roteiro.
-  const script = parseScript(prompt);
+  const isDoc = input.mode === 'DOC';
+  const docMax = maxDocSeconds();
+  // Roteiro pronto (CENA 01 … Duração: N segundos): as cenas e as durações vêm do próprio roteiro. (Modo vídeo longo: o texto é o tema/roteiro livre.)
+  const script = isDoc ? null : parseScript(prompt);
   const plan = script ? planScript(script, allowedClipSeconds()) : null;
   let target = Math.round(input.targetSeconds);
-  if (plan) {
+  if (isDoc) {
+    if (!Number.isFinite(target) || target < 20 || target > docMax) throw new UserError(`O vídeo longo deve ter entre 20 segundos e ${Math.round(docMax / 60)} minutos.`);
+  } else if (plan) {
     target = plan.totalSeconds;
     if (target > max) throw new UserError(`O roteiro soma ${target}s e o máximo por vídeo é ${max}s. Divida em dois vídeos (ou aumente STUDIO_MAX_SECONDS no servidor).`);
     if (plan.durations.length > maxStudioScenes()) throw new UserError(`O roteiro precisa de ${plan.durations.length} clipes e o máximo é ${maxStudioScenes()}. Divida em dois vídeos.`);
@@ -177,24 +211,29 @@ export async function createVideoProject(input: CreateProjectInput) {
   if (publishMode === 'AT' && (!input.publishAt || Number.isNaN(input.publishAt.getTime()) || input.publishAt.getTime() < Date.now() + 60_000)) throw new UserError('Escolha uma data e hora de postagem no futuro (ou deixe "amanhã").');
   const publishTime = isValidClock(input.publishTime) ? input.publishTime : DEFAULT_POST_TIME;
 
-  const durations = plan ? plan.durations : planDurations(target, allowedClipSeconds());
-  const autoCast = input.autoCast !== false;
-  const est = await estimateProject(input.workspaceId, { idea: prompt, durations, scriptMode: !!plan, autoCast });
+  const sourceMode = input.sourceMode === 'STOCK' || input.sourceMode === 'AI' ? input.sourceMode : 'MIXED';
+  const style = STYLES[input.style ?? ''] ? input.style! : 'documentary';
+  const voice = input.voice && input.voice !== 'none' ? 'tts' : 'none';
+  const docScenes = isDoc ? docSceneCount(target, styleOf(style)) : 0;
+  const durations = isDoc ? [] : plan ? plan.durations : planDurations(target, allowedClipSeconds());
+  const autoCast = !isDoc && input.autoCast !== false; // vídeo longo não usa elenco de personagens
+  const est = await estimateProject(input.workspaceId, { idea: prompt, durations, scriptMode: !!plan, autoCast, ...(isDoc ? { doc: { scenes: docScenes, seconds: target, sourceMode, voice: voice === 'tts' } } : {}) });
   if (est.free.lt(est.total)) {
     throw new UserError(`Saldo insuficiente para este vídeo: custo máximo estimado US$ ${est.total.toFixed(2)} (${durations.length} cena(s), ${est.totalSeconds}s de vídeo); disponível US$ ${est.free.toFixed(2)}. Registre crédito em Custos.`);
   }
 
   const p = await prisma.videoProject.create({
     data: {
-      workspaceId: input.workspaceId, groupId: group?.id ?? null, accountId: account?.id ?? null, characterId, prompt, targetSeconds: target, aspect,
+      workspaceId: input.workspaceId, groupId: group?.id ?? null, accountId: account?.id ?? null, characterId: isDoc ? null : characterId, prompt, targetSeconds: target, aspect,
       status: 'QUEUED', step: 'Na fila', estimatedCost: est.total.toString(), autoCast,
+      ...(isDoc ? { mode: 'DOC', sourceMode, style, voice } : {}),
       publishMode, publishTime, publishAt: publishMode === 'AT' ? input.publishAt! : null, timezone: isValidTimeZone(input.timezone) ? input.timezone : null,
       ...(autoCast ? {} : { cast: [] }),
-      scenes: { create: durations.map((seconds, index) => ({ index, seconds, prompt: '' })) },
+      ...(isDoc ? {} : { scenes: { create: durations.map((seconds, index) => ({ index, seconds, prompt: '' })) } }),
     },
     select: { id: true },
   });
-  return { id: p.id, estimatedCost: est.total, durations };
+  return { id: p.id, estimatedCost: est.total, durations, scenes: isDoc ? docScenes : durations.length };
 }
 
 // ── Avanço ────────────────────────────────────────────────
@@ -228,10 +267,30 @@ export async function advanceProject(projectId: string, opts: { deadlineMs?: num
   return load(projectId);
 }
 
+const docHelpers = { askJson, setStep, jobTag };
+
+/** Um passo do vídeo longo. Devolve true quando a rodada acabou (pronto, falhou ou sem tempo); false = chame de novo. */
+async function runDocSteps(p: Full, deadline: number, deps: PipelineDeps): Promise<boolean> {
+  if (p.scenes.length === 0) { await docPlanStep(p, docHelpers, deps.doc); return false; }
+  if (!p.thumbJobId && !p.thumbError && p.titles.length) await thumbStep(p);
+  p = await load(p.id);
+  await docSceneStep(p, docHelpers, deadline, deps.doc);
+  p = await load(p.id);
+  const sc = p.scenes;
+  if (sc.every((s) => s.status === 'DONE')) { await renderStep(p, deps); return true; }
+  if (!sc.some((s) => s.status === 'PENDING') && sc.some((s) => s.status === 'FAILED')) {
+    await fail(p.id, `${sc.filter((s) => s.status === 'FAILED').length} cena(s) falharam. Veja o motivo em cada cena e use "Tentar de novo".`);
+    return true;
+  }
+  return Date.now() >= deadline - 2000;
+}
+
 async function runSteps(projectId: string, deadline: number, deps: PipelineDeps) {
   for (;;) {
     let p = await load(projectId);
     if (!ACTIVE.includes(p.status)) return;
+
+    if (p.mode === 'DOC') { if (await runDocSteps(p, deadline, deps)) return; continue; }
 
     if (p.autoCast && p.cast === null) { await castStep(p); continue; }
     const pendingPortrait = readCast(p.cast)?.find((c) => c.portrait === 'pending');
@@ -474,7 +533,8 @@ async function renderStep(p: Full, deps: PipelineDeps) {
   await setStep(p.id, 'Montando o vídeo final…', 'RENDERING');
   try {
     const clips = await Promise.all(p.scenes.map((s) => readClip(s.clipUrl!)));
-    const out = await (deps.render ?? renderFinal)({ clips, targetSeconds: p.targetSeconds });
+    // vídeo longo: as cenas já vêm editadas e se juntam sem recortar; cenas de IA (Veo): ajusta à duração pedida
+    const out = p.mode === 'DOC' ? await concatSegments(clips) : await (deps.render ?? renderFinal)({ clips, targetSeconds: p.targetSeconds });
     const stored = await storeOutput({ key: `studio/${p.workspaceId}/${p.id}.mp4`, bytes: out.bytes, mime: 'video/mp4' });
     const title = (p.selectedTitle ?? p.titles[0] ?? 'video').replace(/[^\p{L}\p{N} _-]+/gu, '').trim().slice(0, 80) || 'video';
     const media = await prisma.mediaAsset.create({
@@ -486,7 +546,10 @@ async function renderStep(p: Full, deps: PipelineDeps) {
     });
     await prisma.videoProject.update({
       where: { id: p.id },
-      data: { status: 'READY', step: 'Pronto', error: out.note ?? null, finalUrl: stored.url ?? `/api/studio/projects/${p.id}/final`, finalMediaId: media.id },
+      data: {
+        status: 'READY', step: 'Pronto', error: out.note ?? null, finalUrl: stored.url ?? `/api/studio/projects/${p.id}/final`, finalMediaId: media.id,
+        ...(p.mode === 'DOC' ? (() => { const credits = collectCredits(p.scenes, p.research); return { credits, description: withCredits(p.description, credits) }; })() : {}),
+      },
     });
     // com título, descrição, tags e hashtags prontos, o vídeo já entra na agenda (nunca derruba o vídeo)
     await autoSchedulePublication(p.id).catch((e) => console.error('[studio-auto-schedule]', p.id, e));
@@ -504,7 +567,7 @@ export async function resumeProject(workspaceId: string, id: string) {
   if (p.status !== 'FAILED') throw new UserError('Só dá para retomar um projeto que falhou.');
   const failed = p.scenes.filter((s) => s.status === 'FAILED');
   if (failed.length) await prisma.videoScene.updateMany({ where: { id: { in: failed.map((s) => s.id) } }, data: { status: 'PENDING', error: null } });
-  const unplanned = p.scenes.some((s) => !s.prompt);
+  const unplanned = p.scenes.length === 0 || p.scenes.some((s) => !s.prompt);
   await prisma.videoProject.update({ where: { id }, data: { status: unplanned ? 'QUEUED' : failed.length ? 'GENERATING' : 'RENDERING', error: null, step: 'Retomando…', lockedUntil: null } });
 }
 

@@ -7,6 +7,8 @@ import { readPreset } from '@/server/studio/preset';
 import { allowedClipSeconds, maxStudioSeconds } from '@/server/studio/prompts';
 import { listProjects, previewVideoPrice, studioReadiness } from '@/server/studio/pipeline';
 import { getWorkspace } from '@/server/workspace';
+import { avgSceneSeconds, maxDocSeconds } from '@/server/studio/docPrompts';
+import { STYLES } from '@/server/studio/styles';
 import { NewProjectForm } from './NewProjectForm';
 import { STATUS } from './status';
 
@@ -22,7 +24,7 @@ export default async function StudioPage({ searchParams }: { searchParams: Searc
     prisma.socialAccount.findMany({ where: { workspaceId: ws.id, isActive: true }, orderBy: [{ platform: 'asc' }, { displayName: 'asc' }], select: { id: true, displayName: true, platform: true, characterId: true, videoPreset: true, memberships: { orderBy: { addedAt: 'asc' }, select: { groupId: true } } } }),
     prisma.character.findMany({ where: { workspaceId: ws.id }, orderBy: { name: 'asc' }, select: { id: true, name: true } }),
     previewVideoPrice(ws.id),
-    studioReadiness(ws.id),
+    studioReadiness(ws.id, ['SCRIPT', 'CAPTION', 'IMAGE', 'VIDEO', 'NARRATION']),
   ]);
 
   return (
@@ -51,6 +53,8 @@ export default async function StudioPage({ searchParams }: { searchParams: Searc
             readiness={readiness}
             clipSeconds={allowedClipSeconds()}
             maxSeconds={maxStudioSeconds()}
+            docMaxSeconds={maxDocSeconds()}
+            styles={Object.values(STYLES).map((x) => ({ key: x.key, label: x.label, description: x.description, avg: avgSceneSeconds(x) }))}
           />
         </div>
       </div>

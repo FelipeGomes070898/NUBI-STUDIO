@@ -276,3 +276,16 @@ export async function concatSegments(segments: Uint8Array[]): Promise<RenderResu
     await rm(dir, { recursive: true, force: true }).catch(() => {});
   }
 }
+
+/** Imagem lisa (cartão de fundo) para a cena que não achou mídia: o texto da cena aparece por cima. */
+export async function cardImage(aspect: '9:16' | '16:9'): Promise<Uint8Array> {
+  const { w, h } = FORMAT_SIZE[aspect];
+  const dir = await mkdtemp(path.join(tmpdir(), 'card-'));
+  try {
+    const out = path.join(dir, 'card.png');
+    await run(await ffmpegPath(), ['-v', 'error', '-y', '-f', 'lavfi', '-i', `color=c=0x141b2d:s=${w}x${h}`, '-frames:v', '1', out], 30_000);
+    return new Uint8Array(await readFile(out));
+  } finally {
+    await rm(dir, { recursive: true, force: true }).catch(() => {});
+  }
+}

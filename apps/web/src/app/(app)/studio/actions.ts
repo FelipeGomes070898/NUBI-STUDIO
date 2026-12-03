@@ -39,6 +39,10 @@ export async function createProjectAction(_prev: StudioState, fd: FormData): Pro
       accountId: target.startsWith('a:') ? target.slice(2) : null,
       characterId: sel === '' ? undefined : sel === 'none' ? null : sel,
       autoCast: fd.get('autoCast') === 'on',
+      mode: str(fd, 'mode') === 'DOC' ? 'DOC' : 'AI',
+      sourceMode: ['STOCK', 'AI', 'MIXED'].includes(str(fd, 'sourceMode')) ? (str(fd, 'sourceMode') as 'STOCK' | 'AI' | 'MIXED') : 'MIXED',
+      style: str(fd, 'style') || undefined,
+      voice: str(fd, 'voice') || 'none',
       aspect: aspect === '9:16' || aspect === '16:9' ? aspect : undefined,
     });
     id = r.id;

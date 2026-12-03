@@ -9,14 +9,24 @@ export interface FormAccount { id: string; name: string; platform: string; chara
 export interface FormCharacter { id: string; name: string }
 
 const PRESETS = [10, 20, 30, 45, 60];
+const DOC_PRESETS = [60, 180, 300, 480, 600, 900, 1200];
+const fmtMin = (sec: number) => (sec < 120 ? `${sec}s` : `${sec / 60} min`);
 
-export function NewProjectForm({ groups, accounts, characters, video, readiness, clipSeconds, maxSeconds }: {
-  groups: FormGroup[]; accounts: FormAccount[]; characters: FormCharacter[]; video: { model: string; perSecond: number } | null; readiness: Array<{ task: string; label: string; ok: boolean; model?: string }>; clipSeconds: number[]; maxSeconds: number;
+export interface FormStyle { key: string; label: string; description: string; avg: number }
+
+export function NewProjectForm({ groups, accounts, characters, video, readiness, clipSeconds, maxSeconds: aiMaxSeconds, docMaxSeconds, styles }: {
+  groups: FormGroup[]; accounts: FormAccount[]; characters: FormCharacter[]; video: { model: string; perSecond: number } | null; readiness: Array<{ task: string; label: string; ok: boolean; model?: string }>; clipSeconds: number[]; maxSeconds: number; docMaxSeconds: number; styles: FormStyle[];
 }) {
   const [state, action, pending] = useActionState<StudioState, FormData>(createProjectAction, {});
   const [prompt, setPrompt] = useState('');
   const [target, setTarget] = useState(''); // '' | g:<id> | a:<id>
   const [character, setCharacter] = useState('');
+  const [mode, setMode] = useState<'AI' | 'DOC'>('AI');
+  const [sourceMode, setSourceMode] = useState('MIXED');
+  const [styleKey, setStyleKey] = useState('documentary');
+  const [voice, setVoice] = useState('none');
+  const isDoc = mode === 'DOC';
+  const maxSeconds = isDoc ? docMaxSeconds : aiMaxSeconds;
   const [seconds, setSeconds] = useState('10');
   const [aspect, setAspect] = useState('');
   const [autoCast, setAutoCast] = useState(true);
@@ -35,15 +45,20 @@ export function NewProjectForm({ groups, accounts, characters, video, readiness,
   const allowed = clipSeconds.length ? clipSeconds : allowedClipSeconds();
   // Roteiro pronto (CENA 01 … Duração: 10 segundos): cenas e durações vêm do texto
   const script = useMemo(() => {
-    const parsed = parseScript(prompt);
+    const parsed = isDoc ? null : parseScript(prompt);
     return parsed ? { parsed, ...planScript(parsed, allowed) } : null;
-  }, [prompt, allowed]);
+  }, [prompt, allowed, isDoc]);
   const n = script ? script.totalSeconds : Number(seconds);
-  const valid = Number.isFinite(n) && n >= 3 && n <= maxSeconds;
+  const valid = Number.isFinite(n) && n >= (isDoc ? 20 : 3) && n <= maxSeconds;
+  const docStyle = styles.find((x) => x.key === styleKey) ?? styles[0];
+  const docScenes = isDoc && valid && docStyle ? Math.max(1, Math.round(n / docStyle.avg)) : 0;
   const durations = useMemo(() => (!valid ? [] : script ? script.durations : planDurations(n, allowed)), [n, valid, script, allowed]);
   const total = durations.reduce((a, b) => a + b, 0);
   const cost = video ? total * video.perSecond : null;
-  const missing = readiness.filter((r) => !r.ok);
+  // o que o tipo de vídeo exige: Veo precisa de modelo de vídeo; vídeo longo só de texto (imagem/narração só se escolhidos)
+  const needed = isDoc ? ['SCRIPT', 'CAPTION', ...(sourceMode === 'AI' ? ['IMAGE'] : []), ...(voice === 'tts' ? ['NARRATION'] : [])] : ['SCRIPT', 'CAPTION', 'IMAGE', 'VIDEO'];
+  const shown = readiness.filter((r) => needed.includes(r.task));
+  const missing = shown.filter((r) => !r.ok);
   const savedAspect = account?.aspect ?? group?.aspect ?? null;
   const effectiveAspect = aspect || savedAspect || (group?.format === 'HORIZONTAL_16_9' ? '16:9' : '9:16');
 
@@ -55,7 +70,7 @@ export function NewProjectForm({ groups, accounts, characters, video, readiness,
           {' '}Em <Link href="/ai">Central de IA</Link> conecte um provedor (Claude, Google Gemini/Veo, Grok ou ChatGPT) com a chave de API, clique em sincronizar, <strong>marque os modelos</strong> que quer usar (texto/roteiro, imagem e vídeo) e informe o preço de cada um.
           {missing.some((m) => m.task === 'IMAGE') && <><br /><strong>Imagem (thumbnail e personagem):</strong> com a chave do Google, clique em <em>Sincronizar</em> de novo na Central de IA e ative um modelo de imagem (ex.: <code>gemini-2.5-flash-image</code> ou um <code>imagen-…</code>) marcando <strong>Imagem</strong>. Modelos só de texto, como o Gemini Flash Lite, não geram imagem.</>}
           <ul style={{ margin: '6px 0 0', paddingLeft: 18 }}>
-            {readiness.map((r) => <li key={r.task}>{r.ok ? '✓' : '✗'} {r.label}{r.ok ? <span className="dim"> — {r.model}</span> : ' — sem modelo ativo'}</li>)}
+            {shown.map((r) => <li key={r.task}>{r.ok ? '✓' : '✗'} {r.label}{r.ok ? <span className="dim"> — {r.model}</span> : ' — sem modelo ativo'}</li>)}
           </ul>
         </div>
       )}
@@ -72,8 +87,44 @@ export function NewProjectForm({ groups, accounts, characters, video, readiness,
           )}
         </div>
       )}
-      <label>Ideia do vídeo ou roteiro pronto (o prompt)
-        <textarea name="prompt" required minLength={5} maxLength={MAX_PROMPT_CHARS} value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder={'Ex.: O Luciano encontra um foguete abandonado no quintal e decola até a Lua, desviando de asteroides.\n\nOu cole um roteiro pronto, com "CENA 01 — …", "Duração: 10 segundos." em cada cena: o sistema usa as suas cenas, falas e durações.'} style={{ minHeight: 160 }} />
+      <input type="hidden" name="mode" value={mode} />
+      <div className="row">
+        <label>Tipo de vídeo
+          <select value={mode} onChange={(e) => { const m = e.target.value as 'AI' | 'DOC'; setMode(m); setSeconds(m === 'DOC' ? '300' : '10'); }}>
+            <option value="AI">Cenas de vídeo de IA (Veo): vídeos curtos com personagem</option>
+            <option value="DOC">Vídeo longo (documentário): imagens e vídeos da internet + IA, escrito pelo Claude</option>
+          </select>
+        </label>
+      </div>
+      {isDoc && (
+        <div className="card" style={{ background: 'var(--panel2)' }}>
+          <small className="dim">O Claude pesquisa o tema (Wikipédia), escreve o roteiro em capítulos e, para cada cena, o sistema busca um vídeo ou foto real e livre de bancos como NASA, Wikimedia, Pexels e Pixabay (com crédito na descrição). Não gera vídeo de IA, então é barato e serve para vídeos longos. Funciona só com o Claude: sem narração, o texto aparece na tela. Com chave grátis em <code>PEXELS_API_KEY</code> e <code>PIXABAY_API_KEY</code> a busca acha muito mais.</small>
+          <input type="hidden" name="sourceMode" value={sourceMode} /><input type="hidden" name="style" value={styleKey} /><input type="hidden" name="voice" value={voice} />
+          <div className="row" style={{ marginTop: 10 }}>
+            <label>De onde vêm as imagens e vídeos
+              <select value={sourceMode} onChange={(e) => setSourceMode(e.target.value)}>
+                <option value="MIXED">Internet; se não achar, imagem de IA (recomendado)</option>
+                <option value="STOCK">Só da internet (sem IA de imagem)</option>
+                <option value="AI">Só imagens de IA</option>
+              </select>
+            </label>
+            <label>Estilo de edição
+              <select value={styleKey} onChange={(e) => setStyleKey(e.target.value)}>
+                {styles.map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}
+              </select>
+              {docStyle && <small className="dim">{docStyle.description}</small>}
+            </label>
+            <label>Narração
+              <select value={voice} onChange={(e) => setVoice(e.target.value)}>
+                <option value="none">Sem narração (texto na tela)</option>
+                <option value="tts">Narração por IA (precisa de modelo de voz ativo)</option>
+              </select>
+            </label>
+          </div>
+        </div>
+      )}
+      <label>{isDoc ? 'Tema ou roteiro do vídeo' : 'Ideia do vídeo ou roteiro pronto (o prompt)'}
+        <textarea name="prompt" required minLength={5} maxLength={MAX_PROMPT_CHARS} value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder={isDoc ? 'Ex.: Como nascem e morrem as estrelas: do gás cósmico à supernova, para quem nunca estudou astronomia.\n\nOu cole o roteiro/narração que você já escreveu: o Claude mantém o seu texto e escolhe a mídia de cada cena.' : 'Ex.: O Luciano encontra um foguete abandonado no quintal e decola até a Lua, desviando de asteroides.\n\nOu cole um roteiro pronto, com "CENA 01 — …", "Duração: 10 segundos." em cada cena: o sistema usa as suas cenas, falas e durações.'} style={{ minHeight: 160 }} />
         <small className="dim">{prompt.length.toLocaleString('pt-BR')} / {MAX_PROMPT_CHARS.toLocaleString('pt-BR')} caracteres</small>
       </label>
       {script && (
@@ -86,18 +137,18 @@ export function NewProjectForm({ groups, accounts, characters, video, readiness,
       <div className="row">
         <label>Para qual perfil, canal ou grupo?
           <select name="target" value={target} onChange={(e) => { setTarget(e.target.value); setCharacter(''); }}>
-            <option value="">— nenhum (escolher o personagem abaixo) —</option>
+            <option value="">{isDoc ? '— nenhum —' : '— nenhum (escolher o personagem abaixo) —'}</option>
             {groups.length > 0 && <optgroup label="Grupos">{groups.map((g) => <option key={g.id} value={`g:${g.id}`}>{g.name}</option>)}</optgroup>}
             {accounts.length > 0 && <optgroup label="Perfis e canais">{accounts.map((a) => <option key={a.id} value={`a:${a.id}`}>{a.name} · {a.platform}</option>)}</optgroup>}
           </select>
         </label>
-        <label>Personagem
+        {!isDoc && <label>Personagem
           <select name="characterId" value={character} onChange={(e) => setCharacter(e.target.value)}>
             <option value="">{groupChar ? `Fixo ${fixedFrom}: ${groupChar.name}` : target ? 'Sem personagem fixo aqui (cadastre em Personagens)' : 'Nenhum (escolha um destino ou um personagem)'}</option>
             <option value="none">Sem personagem</option>
             {characters.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
-        </label>
+        </label>}
         <label>Formato
           <select name="aspect" value={aspect} onChange={(e) => setAspect(e.target.value)}>
             <option value="">Automático ({effectiveAspect === '9:16' ? 'vertical 9:16' : 'horizontal 16:9'})</option>
@@ -124,25 +175,31 @@ export function NewProjectForm({ groups, accounts, characters, video, readiness,
         </label>}
       </div>
       {target && publishMode !== 'NONE' && <small className="dim" style={{ marginTop: -6 }}>Quando o vídeo terminar, com título, descrição, tags e hashtags prontos, ele já entra no <Link href="/calendar">Calendário</Link> {group ? 'em todas as contas conectadas do grupo' : 'neste perfil/canal'}. Uma postagem por dia por conta: se o dia já estiver ocupado, vai para o próximo livre. Você muda o horário e os textos até 1 hora antes de sair.</small>}
-      <label className="inline" style={{ alignItems: 'flex-start' }}>
+      {!isDoc && <label className="inline" style={{ alignItems: 'flex-start' }}>
         <input type="checkbox" name="autoCast" checked={autoCast} onChange={(e) => setAutoCast(e.target.checked)} />
         <span>Criar os personagens do roteiro automaticamente
           <small className="dim" style={{ display: 'block' }}>A IA de texto lê o roteiro, reaproveita os personagens que você já tem (pelo nome) e cria os novos (descrição, idade e imagem de referência). Eles ficam salvos em Personagens, no perfil/canal/grupo escolhido, para os próximos vídeos. Custa um pouco mais (1 chamada de texto + até 3 imagens).</small>
         </span>
-      </label>
+      </label>}
       <div className="row">
         <label>Duração (segundos){script ? ' — definida pelo roteiro' : ''}
-          <input name="seconds" type="number" min={3} max={maxSeconds} value={script ? String(script.totalSeconds) : seconds} onChange={(e) => setSeconds(e.target.value)} required readOnly={!!script} />
+          <input name="seconds" type="number" min={isDoc ? 20 : 3} max={maxSeconds} value={script ? String(script.totalSeconds) : seconds} onChange={(e) => setSeconds(e.target.value)} required readOnly={!!script} />
         </label>
         {!script && (
           <div className="noflex" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'flex-end' }}>
-            {PRESETS.filter((p) => p <= maxSeconds).map((p) => <button type="button" key={p} className={Number(seconds) === p ? 'small' : 'secondary small'} onClick={() => setSeconds(String(p))}>{p}s</button>)}
+            {(isDoc ? DOC_PRESETS : PRESETS).filter((p) => p <= maxSeconds).map((p) => <button type="button" key={p} className={Number(seconds) === p ? 'small' : 'secondary small'} onClick={() => setSeconds(String(p))}>{isDoc ? fmtMin(p) : `${p}s`}</button>)}
           </div>
         )}
       </div>
 
       <div className="card" style={{ background: 'var(--panel2)' }}>
-        {!valid ? <small>{script ? `O roteiro soma ${script.totalSeconds}s e o máximo por vídeo é ${maxSeconds}s: divida em dois vídeos.` : `A duração deve ficar entre 3 e ${maxSeconds} segundos.`}</small> : (
+        {isDoc ? (
+          !valid ? <small>{`A duração do vídeo longo deve ficar entre 20 segundos e ${fmtMin(maxSeconds)}.`}</small> : (
+            <small>
+              <strong style={{ color: 'var(--text)' }}>~{docScenes} cenas</strong> de cerca de {docStyle?.avg}s = ~{fmtMin(n)}. Cada cena usa um vídeo ou foto real da internet (ou imagem de IA, se não achar) e o texto na tela{voice === 'tts' ? ' com narração por IA' : ''}. O tempo final varia um pouco{voice === 'tts' ? ' conforme a fala' : ''}. O custo máximo é calculado e conferido com o seu saldo antes de começar.
+            </small>
+          )
+        ) : !valid ? <small>{script ? `O roteiro soma ${script.totalSeconds}s e o máximo por vídeo é ${maxSeconds}s: divida em dois vídeos.` : `A duração deve ficar entre 3 e ${maxSeconds} segundos.`}</small> : (
           <small>
             <strong style={{ color: 'var(--text)' }}>{durations.length} clipe(s)</strong> de {durations.length > 12 ? `${durations.slice(0, 12).join('s + ')}s + …` : `${durations.join('s + ')}s`} = {total}s gerados{total > n ? <>; o vídeo final é cortado em exatos <strong style={{ color: 'var(--text)' }}>{n}s</strong></> : <>: o vídeo final tem exatos <strong style={{ color: 'var(--text)' }}>{n}s</strong></>}.{' '}
             {video && cost !== null
