@@ -12,7 +12,7 @@ import { storeOutput } from '../outputs';
 import { mediaStore } from '../storage';
 import { fitImage, renderFinal } from './render';
 import {
-  NEGATIVE_PROMPT, allowedClipSeconds, copyPrompt, maxStudioSeconds, parseCopy, parsePlan, planDurations, planPrompt, sceneVideoPrompt, thumbPrompt, type CharacterInfo,
+  MAX_PROMPT_CHARS, NEGATIVE_PROMPT, allowedClipSeconds, copyPrompt, maxStudioScenes, maxStudioSeconds, parseCopy, parsePlan, parseScript, planDurations, planPrompt, planScript, sceneVideoPrompt, thumbPrompt, type CharacterInfo,
 } from './prompts';
 
 const ACTIVE: VideoProjectStatus[] = ['QUEUED', 'PLANNING', 'GENERATING', 'RENDERING'];
@@ -40,6 +40,8 @@ const load = (id: string): Promise<Full> =>
 
 const charInfo = (p: Full): CharacterInfo | null => (p.character ? { name: p.character.name, description: p.character.description, referenceUrls: p.character.referenceUrls } : null);
 const jobTag = (p: { id: string }) => `studio:${p.id}`;
+/** Espaço da resposta do roteiro: ~250 tokens por clipe (cada clipe vira um prompt de cena), no mínimo 2000. */
+const scriptTokens = (clips: number) => Math.min(16_000, Math.max(2000, clips * 250));
 
 // ── Estimativa e criação ──────────────────────────────────
 
@@ -59,10 +61,10 @@ async function routeEstimate(workspaceId: string, task: Parameters<typeof planRo
 }
 
 /** Custo máximo do vídeo inteiro (roteiro + textos + thumbnail + clipes) e checagem de saldo ANTES de gastar qualquer coisa. */
-export async function estimateProject(workspaceId: string, o: { idea: string; durations: number[] }) {
+export async function estimateProject(workspaceId: string, o: { idea: string; durations: number[]; scriptMode?: boolean }) {
   const totalSeconds = o.durations.reduce((a, b) => a + b, 0);
   const items = [
-    { task: 'SCRIPT' as const, req: { prompt: o.idea, params: { maxOutputTokens: 2000 } } },
+    { task: 'SCRIPT' as const, req: { prompt: o.idea, params: { maxOutputTokens: scriptTokens(o.durations.length) } } },
     { task: 'CAPTION' as const, req: { prompt: o.idea, params: { maxOutputTokens: 1000 } } },
     { task: 'IMAGE' as const, req: { prompt: o.idea, params: { imageCount: 1 } } },
     { task: 'VIDEO' as const, req: { prompt: o.idea, params: { durationSec: totalSeconds } } },
@@ -96,10 +98,20 @@ export interface CreateProjectInput {
 export async function createVideoProject(input: CreateProjectInput) {
   const prompt = input.prompt.trim();
   if (prompt.length < 5) throw new UserError('Escreva a ideia do vídeo (pelo menos 5 caracteres).');
-  if (prompt.length > 4000) throw new UserError('A ideia passa de 4000 caracteres.');
+  if (prompt.length > MAX_PROMPT_CHARS) throw new UserError(`O texto passa de ${MAX_PROMPT_CHARS} caracteres.`);
   const max = maxStudioSeconds();
-  const target = Math.round(input.targetSeconds);
-  if (!Number.isFinite(target) || target < 3 || target > max) throw new UserError(`A duração deve ficar entre 3 e ${max} segundos.`);
+
+  // Roteiro pronto (CENA 01 … Duração: N segundos): as cenas e as durações vêm do próprio roteiro.
+  const script = parseScript(prompt);
+  const plan = script ? planScript(script, allowedClipSeconds()) : null;
+  let target = Math.round(input.targetSeconds);
+  if (plan) {
+    target = plan.totalSeconds;
+    if (target > max) throw new UserError(`O roteiro soma ${target}s e o máximo por vídeo é ${max}s. Divida em dois vídeos (ou aumente STUDIO_MAX_SECONDS no servidor).`);
+    if (plan.durations.length > maxStudioScenes()) throw new UserError(`O roteiro precisa de ${plan.durations.length} clipes e o máximo é ${maxStudioScenes()}. Divida em dois vídeos.`);
+  } else if (!Number.isFinite(target) || target < 3 || target > max) {
+    throw new UserError(`A duração deve ficar entre 3 e ${max} segundos.`);
+  }
 
   const group = input.groupId ? await prisma.accountGroup.findFirst({ where: { id: input.groupId, workspaceId: input.workspaceId } }) : null;
   if (input.groupId && !group) throw new UserError('Grupo não encontrado.');
@@ -107,8 +119,8 @@ export async function createVideoProject(input: CreateProjectInput) {
   if (characterId && !(await prisma.character.count({ where: { id: characterId, workspaceId: input.workspaceId } }))) throw new UserError('Personagem não encontrado.');
   const aspect = input.aspect ?? (group?.defaultFormat === 'HORIZONTAL_16_9' ? '16:9' : '9:16');
 
-  const durations = planDurations(target, allowedClipSeconds());
-  const est = await estimateProject(input.workspaceId, { idea: prompt, durations });
+  const durations = plan ? plan.durations : planDurations(target, allowedClipSeconds());
+  const est = await estimateProject(input.workspaceId, { idea: prompt, durations, scriptMode: !!plan });
   if (est.free.lt(est.total)) {
     throw new UserError(`Saldo insuficiente para este vídeo: custo máximo estimado US$ ${est.total.toFixed(2)} (${durations.length} cena(s), ${est.totalSeconds}s de vídeo); disponível US$ ${est.free.toFixed(2)}. Registre crédito em Custos.`);
   }
@@ -189,13 +201,13 @@ async function runSteps(projectId: string, deadline: number, deps: PipelineDeps)
 }
 
 /** Pede o JSON à IA; se vier inválido, tenta mais uma vez dizendo o que faltou. */
-async function askJson<T>(p: Full, task: 'SCRIPT' | 'CAPTION', req: { system: string; prompt: string }, parse: (text: string) => T): Promise<T> {
+async function askJson<T>(p: Full, task: 'SCRIPT' | 'CAPTION', req: { system: string; prompt: string }, parse: (text: string) => T, maxOutputTokens = 2000): Promise<T> {
   let prompt = req.prompt;
   let lastError = '';
   for (let attempt = 0; attempt < 2; attempt++) {
     const id = await runAIJob({
       workspaceId: p.workspaceId, clientId: p.group?.clientId ?? null, requestedBy: jobTag(p), task, prompt,
-      params: { system: req.system, maxOutputTokens: 2000, temperature: 0.8 },
+      params: { system: req.system, maxOutputTokens, temperature: 0.8 },
     });
     const job = await prisma.aIJob.findUniqueOrThrow({ where: { id } });
     if (job.status !== 'SUCCEEDED' || !job.outputText) throw new UserError(`${TASK_LABEL[task]}: ${job.errorMessage ?? 'a IA não respondeu'}`);
@@ -213,7 +225,11 @@ async function planStep(p: Full) {
   await setStep(p.id, 'Escrevendo o roteiro das cenas…', 'PLANNING');
   const character = charInfo(p);
   const durations = p.scenes.map((s) => s.seconds);
-  const visuals = await askJson(p, 'SCRIPT', planPrompt({ idea: p.prompt, character, durations, aspect: p.aspect }), (t) => parsePlan(t, durations.length));
+  const parsed = parseScript(p.prompt);
+  const script = parsed ? { parsed, perScene: planScript(parsed, allowedClipSeconds()).perScene } : undefined;
+  // se as cenas gravadas não batem com o roteiro (configuração do Veo mudou), trata como ideia livre
+  const useScript = script && script.perScene.flat().join() === durations.join() ? script : undefined;
+  const visuals = await askJson(p, 'SCRIPT', planPrompt({ idea: p.prompt, character, durations, aspect: p.aspect, script: useScript }), (t) => parsePlan(t, durations.length), scriptTokens(durations.length));
   await setStep(p.id, 'Escrevendo título, descrição, tags e hashtags…');
   const copy = await askJson(p, 'CAPTION', copyPrompt({ idea: p.prompt, character, scenes: visuals }), parseCopy);
 

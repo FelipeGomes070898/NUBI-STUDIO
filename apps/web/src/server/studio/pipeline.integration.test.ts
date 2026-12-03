@@ -125,13 +125,13 @@ d('estúdio de vídeos (ponta a ponta)', () => {
   const create = (o: Partial<Parameters<typeof studio.createVideoProject>[0]> = {}) => studio.createVideoProject({ workspaceId: ws, prompt: 'o Luciano corre num parque e pula uma poça', targetSeconds: 10, groupId, ...o });
   const run = (id: string, o: Parameters<typeof studio.advanceProject>[1] = {}) => studio.advanceProject(id, { deadlineMs: 60_000, deps: noSleep, ...o });
 
-  it('10 segundos viram 2 cenas (8s + 4s); o personagem do GRUPO entra sozinho; a estimativa cobre o custo', async () => {
+  it('10 segundos viram 2 cenas (6s + 4s, soma exata); o personagem do GRUPO entra sozinho; a estimativa cobre o custo', async () => {
     const r = await create();
-    expect(r.durations).toEqual([8, 4]);
-    expect(r.estimatedCost.gt(6)).toBe(true); // 12s × $0.50 + textos + imagem
+    expect(r.durations).toEqual([6, 4]);
+    expect(r.estimatedCost.gt(5)).toBe(true); // 10s × $0.50 + textos + imagem
     const p = await db.prisma.videoProject.findUniqueOrThrow({ where: { id: r.id }, include: { scenes: { orderBy: { index: 'asc' } } } });
     expect(p).toMatchObject({ status: 'QUEUED', characterId, aspect: '9:16', targetSeconds: 10 });
-    expect(p.scenes.map((s) => s.seconds)).toEqual([8, 4]);
+    expect(p.scenes.map((s) => s.seconds)).toEqual([6, 4]);
     expect(p.scenes.every((s) => s.prompt === '' && s.status === 'PENDING')).toBe(true);
   });
 
@@ -159,7 +159,7 @@ d('estúdio de vídeos (ponta a ponta)', () => {
       expect(s.parameters.aspectRatio).toBe('9:16');
       expect(s.parameters.negativePrompt).toMatch(/subtitles/);
     }
-    expect(submits.map((s) => s.parameters.durationSeconds).sort()).toEqual([4, 8]);
+    expect(submits.map((s) => s.parameters.durationSeconds).sort()).toEqual([4, 6]);
     expect(submits.some((s) => s.instances[0].prompt.includes('continues directly from the previous scene'))).toBe(true);
 
     // thumbnail: gerada com a referência do personagem (edits) e o bloco do personagem no prompt
@@ -177,12 +177,44 @@ d('estúdio de vídeos (ponta a ponta)', () => {
     expect(p.scenes.every((s) => s.status === 'DONE' && s.clipUrl)).toBe(true);
   });
 
+  it('roteiro pronto: usa as cenas, falas e durações do texto (ignora o campo de duração) e entrega o total certo', async () => {
+    const roteiro = [
+      'EPISÓDIO 01', '', 'CENA 01 — O PAI', 'Duração: 10 segundos.', 'GABRIEL: "Minha filha não fala com estranhos."', '',
+      'CENA 02 — A AVÓ', 'Duração: 8 segundos.', 'BEATRIZ: "Você vai mesmo deixar essa garota entrar na família?"', '',
+      'REGRA DE CONTINUIDADE: não alterar rostos.',
+    ].join('\n');
+    const r = await create({ prompt: roteiro, targetSeconds: 999 });
+    expect(r.durations).toEqual([6, 4, 8]);
+    const p0 = await db.prisma.videoProject.findUniqueOrThrow({ where: { id: r.id } });
+    expect(p0.targetSeconds).toBe(18);
+    expect(p0.prompt).toBe(roteiro); // o roteiro inteiro fica guardado, sem cortar nada
+
+    const p = await run(r.id);
+    expect(p.status).toBe('READY');
+    const planCall = chat.find((c) => c.system.includes('roteirista'))!;
+    expect(planCall.user).toContain('EXATAMENTE 3 item');
+    expect(planCall.user).toContain('GABRIEL: "Minha filha não fala com estranhos."');
+    expect(planCall.user).toContain('não alterar rostos');
+    expect(submits).toHaveLength(3);
+    const media = await db.prisma.mediaAsset.findUniqueOrThrow({ where: { id: p.finalMediaId! } });
+    expect(Math.abs(media.durationSec! - 18)).toBeLessThan(0.4);
+  }, 30000);
+
+  it('roteiro maior que o limite por vídeo é recusado com a conta; texto de ideia longa (>4000) passa', async () => {
+    const big = Array.from({ length: 13 }, (_, i) => `CENA ${String(i + 1).padStart(2, '0')} — x\nDuração: 10 segundos.\nalgo acontece`).join('\n\n');
+    await expect(create({ prompt: big })).rejects.toThrow(/soma 130s.*máximo por vídeo é 120s/);
+    const longIdea = 'o Luciano corre pelo parque. '.repeat(300); // ~8.700 caracteres
+    const r = await create({ prompt: longIdea });
+    expect((await db.prisma.videoProject.findUniqueOrThrow({ where: { id: r.id } })).prompt.length).toBe(longIdea.trim().length);
+    await expect(create({ prompt: 'x'.repeat(18_001) })).rejects.toThrow(/passa de 18000/);
+  });
+
   it('custo: cada job fica ligado ao projeto, o saldo cai pelo real e nada fica reservado ao final', async () => {
     const { id, estimatedCost } = await create();
     await run(id);
     const got = (await studio.getProject(ws, id))!;
     expect(got.reserved.toString()).toBe('0');
-    expect(got.spent.gt(6)).toBe(true);
+    expect(got.spent.gt(5)).toBe(true);
     expect(got.spent.lte(estimatedCost)).toBe(true); // o real nunca passa do máximo estimado
     const w = await db.prisma.wallet.findUniqueOrThrow({ where: { workspaceId: ws } });
     expect(100 - Number(w.balance)).toBeCloseTo(Number(got.spent), 4);

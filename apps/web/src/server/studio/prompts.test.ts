@@ -1,22 +1,25 @@
 import { describe, expect, it } from 'vitest';
-import { captionWithHashtags, characterBlock, extractJson, parseCopy, parsePlan, planDurations, planPrompt, sceneVideoPrompt, thumbPrompt } from './prompts';
+import { captionWithHashtags, characterBlock, extractJson, parseCopy, parsePlan, parseScript, planDurations, planPrompt, planScript, sceneVideoPrompt, thumbPrompt } from './prompts';
 
 const luciano = { name: 'Luciano ZEEN', description: 'Menino de 8 anos, cabelo cacheado castanho, camiseta amarela com raio, tênis vermelho', referenceUrls: [] };
 
 describe('planDurations', () => {
-  it('10s → 8 + 4 (o vídeo é cortado em 10s); 30s fecha exato; 8s é um clipe só', () => {
-    expect(planDurations(10, [4, 6, 8])).toEqual([8, 4]);
+  it('10s → 6 + 4 (soma exata, sem desperdício); 30s fecha exato; 8s é um clipe só', () => {
+    expect(planDurations(10, [4, 6, 8])).toEqual([6, 4]);
+    expect(planDurations(12, [4, 6, 8])).toEqual([8, 4]);
+    expect(planDurations(14, [4, 6, 8])).toEqual([8, 6]);
     expect(planDurations(30, [4, 6, 8])).toEqual([8, 8, 8, 6]);
     expect(planDurations(8, [4, 6, 8])).toEqual([8]);
     expect(planDurations(16, [4, 6, 8])).toEqual([8, 8]);
     expect(planDurations(60, [4, 6, 8])).toEqual([8, 8, 8, 8, 8, 8, 8, 4]);
   });
-  it('a soma sempre cobre a duração pedida e nunca passa de um clipe a mais', () => {
+  it('a soma sempre cobre a duração pedida; nas pares a partir de 4 é EXATA; nunca passa de um clipe a mais', () => {
     for (let t = 1; t <= 120; t++) {
       const d = planDurations(t, [4, 6, 8]);
       const sum = d.reduce((a, b) => a + b, 0);
       expect(sum).toBeGreaterThanOrEqual(t);
       expect(sum - t).toBeLessThan(4);
+      if (t >= 4 && t % 2 === 0) expect(sum).toBe(t);
       expect(d.every((x) => [4, 6, 8].includes(x))).toBe(true);
     }
   });
@@ -91,5 +94,70 @@ describe('leitura das respostas da IA', () => {
   it('legenda final = descrição + hashtags', () => {
     expect(captionWithHashtags('Texto', ['#a', '#b'])).toBe('Texto\n\n#a #b');
     expect(captionWithHashtags('', ['#a'])).toBe('#a');
+  });
+});
+
+const ROTEIRO = `VÍDEO 01 — A CHEGADA DE JÚLIA
+EPISÓDIO 01 · 3 CENAS
+
+CENA 01 — O PAI
+Duração: 10 segundos.
+Local: porta do quarto de Clara.
+GABRIEL: "Minha filha não fala com estranhos."
+Câmera: close em Gabriel e depois em Júlia.
+
+CENA 02 — A DESCONFIANÇA
+Duração: 10 segundos.
+Continuação no quarto.
+JÚLIA: "Talvez ela só precise de alguém que a escute."
+
+CENA 03 — O SEGREDO
+Duração: 8 segundos.
+Clara toca no braço de Júlia.
+FINAL: cortar imediatamente para preto.
+
+REGRA DE CONTINUIDADE:
+Não alterar rostos, roupas, idades ou vozes dos personagens.
+
+VÍDEO 02 — O SEGREDO DO DESENHO
+EPISÓDIO 02 · 12 CENAS
+CENA 01 — OUTRA COISA
+Duração: 10 segundos.
+Isto é do próximo vídeo.`;
+
+describe('roteiro pronto (CENA 01 … Duração: 10 segundos)', () => {
+  it('reconhece cenas, durações, falas, regras gerais e ignora o vídeo seguinte', () => {
+    const r = parseScript(ROTEIRO)!;
+    expect(r.scenes.map((s) => [s.number, s.title, s.seconds])).toEqual([[1, 'O PAI', 10], [2, 'A DESCONFIANÇA', 10], [3, 'O SEGREDO', 8]]);
+    expect(r.scenes[0]!.text).toContain('GABRIEL: "Minha filha não fala com estranhos."');
+    expect(r.scenes[0]!.text).not.toMatch(/Dura[çc][ãa]o/);
+    expect(r.scenes[2]!.text).toContain('FINAL: cortar imediatamente para preto.');
+    expect(r.scenes.some((s) => s.text.includes('próximo vídeo'))).toBe(false);
+    expect(r.preamble).toContain('A CHEGADA DE JÚLIA');
+    expect(r.notes).toContain('Não alterar rostos');
+    expect(r.extraVideos).toBe(true);
+  });
+  it('uma ideia comum (ou uma cena só) NÃO é roteiro', () => {
+    expect(parseScript('O Luciano encontra um foguete e voa até a Lua.')).toBeNull();
+    expect(parseScript('CENA 01 — única\nDuração: 10 segundos.\ncoisa')).toBeNull();
+  });
+  it('cena sem duração usa 8s; numeração que recomeça é outro vídeo', () => {
+    const r = parseScript('CENA 1 — a\nalgo\nCENA 2 — b\noutro\nCENA 1 — c\nde novo')!;
+    expect(r.scenes.map((s) => [s.number, s.seconds])).toEqual([[1, 8], [2, 8]]);
+    expect(r.extraVideos).toBe(true);
+  });
+  it('cada cena vira clipes que somam a duração dela (10s = 6+4); total e prompt de planejamento respeitam o roteiro', () => {
+    const r = parseScript(ROTEIRO)!;
+    const plan = planScript(r, [4, 6, 8]);
+    expect(plan.perScene).toEqual([[6, 4], [6, 4], [8]]);
+    expect(plan.durations).toEqual([6, 4, 6, 4, 8]);
+    expect(plan.totalSeconds).toBe(28);
+    const q = planPrompt({ idea: ROTEIRO, character: luciano, durations: plan.durations, aspect: '9:16', script: { parsed: r, perScene: plan.perScene } });
+    expect(q.system).toContain('NÃO invente');
+    expect(q.prompt).toContain('EXATAMENTE 5 item');
+    expect(q.prompt).toContain('GABRIEL: "Minha filha não fala com estranhos."');
+    expect(q.prompt).toContain('CENA 01 — O PAI (10s = 2 clipe(s) de 6s + 4s)');
+    expect(q.prompt).toContain('Regras gerais');
+    expect(q.prompt).not.toContain('próximo vídeo');
   });
 });

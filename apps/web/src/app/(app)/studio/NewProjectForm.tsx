@@ -1,6 +1,6 @@
 'use client';
 import { useActionState, useMemo, useState } from 'react';
-import { allowedClipSeconds, planDurations } from '@/server/studio/prompts';
+import { allowedClipSeconds, MAX_PROMPT_CHARS, parseScript, planDurations, planScript } from '@/server/studio/prompts';
 import { createProjectAction, type StudioState } from './actions';
 
 export interface FormGroup { id: string; name: string; format: string; characterId: string | null }
@@ -20,9 +20,15 @@ export function NewProjectForm({ groups, characters, video, clipSeconds, maxSeco
 
   const group = groups.find((g) => g.id === groupId);
   const groupChar = characters.find((c) => c.id === group?.characterId);
-  const n = Number(seconds);
+  const allowed = clipSeconds.length ? clipSeconds : allowedClipSeconds();
+  // Roteiro pronto (CENA 01 … Duração: 10 segundos): cenas e durações vêm do texto
+  const script = useMemo(() => {
+    const parsed = parseScript(prompt);
+    return parsed ? { parsed, ...planScript(parsed, allowed) } : null;
+  }, [prompt, allowed]);
+  const n = script ? script.totalSeconds : Number(seconds);
   const valid = Number.isFinite(n) && n >= 3 && n <= maxSeconds;
-  const durations = useMemo(() => (valid ? planDurations(n, clipSeconds.length ? clipSeconds : allowedClipSeconds()) : []), [n, valid, clipSeconds]);
+  const durations = useMemo(() => (!valid ? [] : script ? script.durations : planDurations(n, allowed)), [n, valid, script, allowed]);
   const total = durations.reduce((a, b) => a + b, 0);
   const cost = video ? total * video.perSecond : null;
   const effectiveAspect = aspect || (group?.format === 'HORIZONTAL_16_9' ? '16:9' : '9:16');
@@ -30,9 +36,17 @@ export function NewProjectForm({ groups, characters, video, clipSeconds, maxSeco
   return (
     <form action={action} className="stack">
       {state.error && <div className="flash flashErr" role="alert">{state.error}</div>}
-      <label>Ideia do vídeo (o prompt)
-        <textarea name="prompt" required minLength={5} maxLength={4000} value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder="Ex.: O Luciano encontra um foguete abandonado no quintal e decola até a Lua, desviando de asteroides." style={{ minHeight: 130 }} />
+      <label>Ideia do vídeo ou roteiro pronto (o prompt)
+        <textarea name="prompt" required minLength={5} maxLength={MAX_PROMPT_CHARS} value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder={'Ex.: O Luciano encontra um foguete abandonado no quintal e decola até a Lua, desviando de asteroides.\n\nOu cole um roteiro pronto, com "CENA 01 — …", "Duração: 10 segundos." em cada cena: o sistema usa as suas cenas, falas e durações.'} style={{ minHeight: 160 }} />
+        <small className="dim">{prompt.length.toLocaleString('pt-BR')} / {MAX_PROMPT_CHARS.toLocaleString('pt-BR')} caracteres</small>
       </label>
+      {script && (
+        <div className="flash flashOk">
+          <strong>Roteiro reconhecido:</strong> {script.parsed.scenes.length} cenas · {script.totalSeconds}s no total ({new Set(script.parsed.scenes.map((sc) => sc.seconds)).size === 1 ? `${script.parsed.scenes.length} × ${script.parsed.scenes[0]!.seconds}s` : `${script.parsed.scenes.map((sc) => sc.seconds).join('s, ')}s`}) · {script.durations.length} clipes de vídeo.
+          A duração vem do roteiro e o texto das cenas (incluindo as falas) é respeitado.
+          {script.parsed.extraVideos && <> <strong>O texto tem mais de um vídeo: só o primeiro será gerado; gere os outros um de cada vez.</strong></>}
+        </div>
+      )}
       <div className="row">
         <label>Grupo (define o personagem fixo e o formato)
           <select name="groupId" value={groupId} onChange={(e) => { setGroupId(e.target.value); setCharacter(''); }}>
@@ -56,18 +70,20 @@ export function NewProjectForm({ groups, characters, video, clipSeconds, maxSeco
         </label>
       </div>
       <div className="row">
-        <label>Duração (segundos)
-          <input name="seconds" type="number" min={3} max={maxSeconds} value={seconds} onChange={(e) => setSeconds(e.target.value)} required />
+        <label>Duração (segundos){script ? ' — definida pelo roteiro' : ''}
+          <input name="seconds" type="number" min={3} max={maxSeconds} value={script ? String(script.totalSeconds) : seconds} onChange={(e) => setSeconds(e.target.value)} required readOnly={!!script} />
         </label>
-        <div className="noflex" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'flex-end' }}>
-          {PRESETS.filter((p) => p <= maxSeconds).map((p) => <button type="button" key={p} className={Number(seconds) === p ? 'small' : 'secondary small'} onClick={() => setSeconds(String(p))}>{p}s</button>)}
-        </div>
+        {!script && (
+          <div className="noflex" style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'flex-end' }}>
+            {PRESETS.filter((p) => p <= maxSeconds).map((p) => <button type="button" key={p} className={Number(seconds) === p ? 'small' : 'secondary small'} onClick={() => setSeconds(String(p))}>{p}s</button>)}
+          </div>
+        )}
       </div>
 
       <div className="card" style={{ background: 'var(--panel2)' }}>
-        {!valid ? <small>A duração deve ficar entre 3 e {maxSeconds} segundos.</small> : (
+        {!valid ? <small>{script ? `O roteiro soma ${script.totalSeconds}s e o máximo por vídeo é ${maxSeconds}s: divida em dois vídeos.` : `A duração deve ficar entre 3 e ${maxSeconds} segundos.`}</small> : (
           <small>
-            <strong style={{ color: 'var(--text)' }}>{durations.length} cena(s)</strong> de {durations.join('s + ')}s = {total}s gerados; o vídeo final é cortado em exatos <strong style={{ color: 'var(--text)' }}>{n}s</strong>.{' '}
+            <strong style={{ color: 'var(--text)' }}>{durations.length} clipe(s)</strong> de {durations.length > 12 ? `${durations.slice(0, 12).join('s + ')}s + …` : `${durations.join('s + ')}s`} = {total}s gerados{total > n ? <>; o vídeo final é cortado em exatos <strong style={{ color: 'var(--text)' }}>{n}s</strong></> : <>: o vídeo final tem exatos <strong style={{ color: 'var(--text)' }}>{n}s</strong></>}.{' '}
             {video && cost !== null
               ? <>Custo máximo do vídeo: <strong style={{ color: 'var(--text)' }}>US$ {cost.toFixed(2)}</strong> ({video.model} a US$ {video.perSecond}/s), mais centavos de roteiro, textos e thumbnail.</>
               : <span style={{ color: 'var(--warn)' }}>Cadastre um modelo de vídeo (Google Gemini/Veo) com preço em Central de IA para ver e controlar o custo.</span>}
