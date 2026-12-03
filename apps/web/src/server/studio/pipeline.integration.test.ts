@@ -18,6 +18,7 @@ const GOOD_COPY = JSON.stringify({ titles: ['A grande corrida do Luciano', 'Luci
 d('estúdio de vídeos (ponta a ponta)', () => {
   let db: typeof import('@social-manager/db');
   let studio: typeof import('./pipeline');
+  let chars: typeof import('./characters');
   let prov: typeof import('../ai/providers');
   let wallet: typeof import('../billing/wallet');
   let CLIP: Buffer;
@@ -43,6 +44,7 @@ d('estúdio de vídeos (ponta a ponta)', () => {
     delete process.env.BLOB_READ_WRITE_TOKEN;
     db = await import('@social-manager/db');
     studio = await import('./pipeline');
+    chars = await import('./characters');
     prov = await import('../ai/providers');
     wallet = await import('../billing/wallet');
     const { ffmpegPath } = await import('./render');
@@ -233,6 +235,41 @@ d('estúdio de vídeos (ponta a ponta)', () => {
     await run(b.id);
     expect(submits[0].instances[0].prompt).not.toContain('FIXED CHARACTER');
     expect((await db.prisma.accountGroup.findUniqueOrThrow({ where: { id: groupId } })).characterId).toBe(characterId);
+  });
+
+  it('perfil/canal: o personagem do perfil vale mais que o do grupo; sem o próprio, usa o do grupo dele; escolha na hora vence; publicar sugere o perfil', async () => {
+    const outro = await db.prisma.character.create({ data: { workspaceId: ws, name: 'Dona do canal', description: 'Mulher de jaleco azul, cabelo curto grisalho' } });
+    const acc = await db.prisma.socialAccount.create({ data: { workspaceId: ws, platform: 'YOUTUBE', displayName: 'Canal da Dona', platformAccountId: 'UCdona' } });
+    await db.prisma.groupMembership.create({ data: { groupId, socialAccountId: acc.id } });
+    // 1) sem personagem próprio e sem grupo escolhido: usa o do grupo do perfil
+    const viaGroup = await create({ groupId: null, accountId: acc.id });
+    expect((await db.prisma.videoProject.findUniqueOrThrow({ where: { id: viaGroup.id } }))).toMatchObject({ characterId, accountId: acc.id, groupId: null });
+    // 2) personagem do perfil vence o do grupo
+    await chars.setAccountCharacter(ws, acc.id, outro.id);
+    const own = await create({ groupId, accountId: acc.id });
+    expect((await db.prisma.videoProject.findUniqueOrThrow({ where: { id: own.id } })).characterId).toBe(outro.id);
+    // 3) escolha na hora vence tudo; "sem personagem" também
+    expect((await db.prisma.videoProject.findUniqueOrThrow({ where: { id: (await create({ accountId: acc.id, characterId })).id } })).characterId).toBe(characterId);
+    expect((await db.prisma.videoProject.findUniqueOrThrow({ where: { id: (await create({ accountId: acc.id, characterId: null })).id } })).characterId).toBeNull();
+    // 4) removendo o do perfil, volta para o do grupo; perfil de outro workspace/inexistente é recusado
+    await chars.setAccountCharacter(ws, acc.id, null);
+    expect((await db.prisma.videoProject.findUniqueOrThrow({ where: { id: (await create({ groupId: null, accountId: acc.id })).id } })).characterId).toBe(characterId);
+    await expect(create({ accountId: 'nao-existe' })).rejects.toThrow(/Perfil\/canal não encontrado/);
+    await expect(chars.setAccountCharacter(ws, 'nao-existe', null)).rejects.toThrow(/não encontrado/);
+  });
+
+  it('setCharacterTargets: marca onde o personagem é fixo e solta o que foi desmarcado, sem tocar quem usa outro personagem', async () => {
+    const ana = await db.prisma.character.create({ data: { workspaceId: ws, name: 'Ana', description: 'Garota de tranças e moletom verde' } });
+    const bia = await db.prisma.character.create({ data: { workspaceId: ws, name: 'Bia', description: 'Garota de óculos redondos e vestido rosa' } });
+    const [a1, a2, a3] = await Promise.all(['A1', 'A2', 'A3'].map((n, i) => db.prisma.socialAccount.create({ data: { workspaceId: ws, platform: 'TIKTOK', displayName: n, platformAccountId: `T${i}` } })));
+    await chars.setCharacterTargets(ws, ana.id, { groupIds: [], accountIds: [a1!.id, a2!.id] });
+    await chars.setAccountCharacter(ws, a3!.id, bia.id);
+    await chars.setCharacterTargets(ws, ana.id, { groupIds: [groupId], accountIds: [a1!.id] }); // solta A2, assume o grupo
+    const by = async (id: string) => (await db.prisma.socialAccount.findUniqueOrThrow({ where: { id } })).characterId;
+    expect([await by(a1!.id), await by(a2!.id), await by(a3!.id)]).toEqual([ana.id, null, bia.id]);
+    expect((await db.prisma.accountGroup.findUniqueOrThrow({ where: { id: groupId } })).characterId).toBe(ana.id);
+    await expect(chars.setCharacterTargets(ws, ana.id, { groupIds: ['x'], accountIds: [] })).rejects.toThrow(/não existe mais/);
+    await expect(chars.setCharacterTargets(ws, 'nao-existe', { groupIds: [], accountIds: [] })).rejects.toThrow(/não encontrado/);
   });
 
   it('antes de gastar: duração fora do limite, grupo/personagem inexistentes e saldo insuficiente são recusados', async () => {

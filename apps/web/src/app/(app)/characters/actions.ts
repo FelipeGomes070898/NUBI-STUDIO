@@ -4,7 +4,7 @@ import { run } from '@/lib/action';
 import { requireSession } from '@/lib/auth';
 import { str } from '@/lib/form';
 import { userMessage } from '@/server/errors';
-import { createCharacter, deleteCharacter, updateCharacter } from '@/server/studio/characters';
+import { createCharacter, deleteCharacter, setCharacterTargets, updateCharacter } from '@/server/studio/characters';
 import { getWorkspace } from '@/server/workspace';
 
 export type CharacterState = { error?: string };
@@ -16,12 +16,15 @@ export async function saveCharacterAction(_prev: CharacterState, fd: FormData): 
     const ws = await getWorkspace();
     const data = { name: str(fd, 'name'), description: str(fd, 'description'), referenceUrls: fd.getAll('referenceUrls').map(String) };
     const id = str(fd, 'entityId');
+    let characterId = id;
     if (id) await updateCharacter(ws.id, id, data);
-    else await createCharacter(ws.id, data);
+    else characterId = (await createCharacter(ws.id, data)).id;
+    // o formulário só manda os campos de destino quando existem grupos/perfis para escolher
+    if (fd.has('targets')) await setCharacterTargets(ws.id, characterId, { groupIds: fd.getAll('groupIds').map(String), accountIds: fd.getAll('accountIds').map(String) });
   } catch (e) {
     return { error: userMessage(e) };
   }
-  redirect(`/characters?ok=${encodeURIComponent(str(fd, 'entityId') ? 'Personagem atualizado.' : 'Personagem criado. Agora fixe-o em um grupo.')}`);
+  redirect(`/characters?ok=${encodeURIComponent(str(fd, 'entityId') ? 'Personagem atualizado.' : 'Personagem criado. Para usá-lo, marque o perfil, canal ou grupo dele (ou escolha na hora no Estúdio).')}`);
 }
 
 export async function deleteCharacterAction(fd: FormData) {

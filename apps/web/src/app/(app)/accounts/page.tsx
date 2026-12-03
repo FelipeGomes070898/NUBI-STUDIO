@@ -4,7 +4,7 @@ import { PLATFORMS, PLATFORM_ICON, PLATFORM_LABEL } from '@/lib/labels';
 import { getWorkspace } from '@/server/workspace';
 import { facebookConfigured, tiktokConfigured, youtubeConfigured } from '@/server/oauth/connect';
 import { tiktokCanPublish } from '@/server/oauth/tiktok';
-import { createAccountAction, deleteAccountAction, disconnectAccountAction, toggleAccountAction } from './actions';
+import { createAccountAction, deleteAccountAction, disconnectAccountAction, setAccountCharacterAction, toggleAccountAction } from './actions';
 
 export const dynamic = 'force-dynamic';
 
@@ -21,13 +21,14 @@ export default async function AccountsPage({ searchParams }: { searchParams: Sea
   const fb = facebookConfigured();
   const tt = tiktokConfigured();
   const ws = await getWorkspace();
-  const [accounts, clients] = await Promise.all([
+  const [accounts, clients, characters] = await Promise.all([
     prisma.socialAccount.findMany({
       where: { workspaceId: ws.id },
       orderBy: [{ platform: 'asc' }, { displayName: 'asc' }],
       include: { client: { select: { name: true } }, memberships: { include: { group: { select: { name: true } } } } },
     }),
     prisma.client.findMany({ where: { workspaceId: ws.id }, orderBy: { name: 'asc' } }),
+    prisma.character.findMany({ where: { workspaceId: ws.id }, orderBy: { name: 'asc' }, select: { id: true, name: true } }),
   ]);
 
   return (
@@ -104,7 +105,7 @@ export default async function AccountsPage({ searchParams }: { searchParams: Sea
           <div className="empty">Nenhuma conta cadastrada.</div>
         ) : (
           <table>
-            <thead><tr><th>Conta</th><th>Status</th><th>Grupos</th><th>Cliente</th><th></th></tr></thead>
+            <thead><tr><th>Conta</th><th>Status</th><th>Grupos</th><th>Personagem fixo</th><th>Cliente</th><th></th></tr></thead>
             <tbody>
               {accounts.map((a) => {
                 const [label, tone] = STATUS[a.connectionStatus]!;
@@ -120,6 +121,16 @@ export default async function AccountsPage({ searchParams }: { searchParams: Sea
                       {a.platform === 'TIKTOK' && a.connectionStatus === 'CONNECTED' && !tiktokCanPublish(a.scopes) && <div style={{ fontSize: 11, marginTop: 4, color: 'var(--warn)' }}>sem permissão de publicar vídeo</div>}
                     </td>
                     <td>{a.memberships.length ? a.memberships.map((m) => m.group.name).join(', ') : <span className="dim">—</span>}</td>
+                    <td>
+                      <form action={setAccountCharacterAction} style={{ display: 'flex', gap: 6, minWidth: 190 }}>
+                        <input type="hidden" name="entityId" value={a.id} />
+                        <select name="characterId" defaultValue={a.characterId ?? ''} aria-label={`Personagem fixo de ${a.displayName}`}>
+                          <option value="">— o do grupo —</option>
+                          {characters.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                        </select>
+                        <button className="secondary small">Salvar</button>
+                      </form>
+                    </td>
                     <td>{a.client?.name ?? <span className="dim">—</span>}</td>
                     <td className="num">
                       {a.platform === 'TIKTOK' && tt && (

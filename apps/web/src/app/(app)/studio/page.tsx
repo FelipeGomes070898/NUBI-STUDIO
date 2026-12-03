@@ -2,7 +2,8 @@ import { prisma } from '@social-manager/db';
 import Link from 'next/link';
 import { Flash, type Search } from '@/components/Flash';
 import { LocalTime } from '@/components/LocalTime';
-import { FORMAT_LABEL } from '@/lib/labels';
+import { FORMAT_LABEL, PLATFORM_LABEL } from '@/lib/labels';
+import { readPreset } from '@/server/studio/preset';
 import { allowedClipSeconds, maxStudioSeconds } from '@/server/studio/prompts';
 import { listProjects, previewVideoPrice, studioReadiness } from '@/server/studio/pipeline';
 import { getWorkspace } from '@/server/workspace';
@@ -15,9 +16,10 @@ export const maxDuration = 300; // o início do projeto roda depois da resposta
 export default async function StudioPage({ searchParams }: { searchParams: Search }) {
   const q = await searchParams;
   const ws = await getWorkspace();
-  const [projects, groups, characters, video, readiness] = await Promise.all([
+  const [projects, groups, accounts, characters, video, readiness] = await Promise.all([
     listProjects(ws.id),
-    prisma.accountGroup.findMany({ where: { workspaceId: ws.id, isActive: true }, orderBy: { name: 'asc' }, select: { id: true, name: true, defaultFormat: true, characterId: true } }),
+    prisma.accountGroup.findMany({ where: { workspaceId: ws.id, isActive: true }, orderBy: { name: 'asc' }, select: { id: true, name: true, defaultFormat: true, characterId: true, videoPreset: true } }),
+    prisma.socialAccount.findMany({ where: { workspaceId: ws.id, isActive: true }, orderBy: [{ platform: 'asc' }, { displayName: 'asc' }], select: { id: true, displayName: true, platform: true, characterId: true, videoPreset: true, memberships: { orderBy: { addedAt: 'asc' }, select: { groupId: true } } } }),
     prisma.character.findMany({ where: { workspaceId: ws.id }, orderBy: { name: 'asc' }, select: { id: true, name: true } }),
     previewVideoPrice(ws.id),
     studioReadiness(ws.id),
@@ -37,7 +39,13 @@ export default async function StudioPage({ searchParams }: { searchParams: Searc
         <h3>Novo vídeo</h3>
         <div style={{ marginTop: 12 }}>
           <NewProjectForm
-            groups={groups.map((g) => ({ id: g.id, name: g.name, format: g.defaultFormat, characterId: g.characterId }))}
+            groups={groups.map((g) => ({ id: g.id, name: g.name, format: g.defaultFormat, characterId: g.characterId, aspect: readPreset(g.videoPreset)?.aspect ?? null }))}
+            accounts={accounts.map((a) => ({
+              id: a.id, name: a.displayName, platform: PLATFORM_LABEL[a.platform] ?? a.platform, characterId: a.characterId,
+              // sem personagem próprio: o do primeiro grupo do perfil que tenha um
+              groupCharacterId: a.memberships.map((m) => groups.find((g) => g.id === m.groupId)?.characterId).find(Boolean) ?? null,
+              aspect: readPreset(a.videoPreset)?.aspect ?? null,
+            }))}
             characters={characters}
             video={video}
             readiness={readiness}

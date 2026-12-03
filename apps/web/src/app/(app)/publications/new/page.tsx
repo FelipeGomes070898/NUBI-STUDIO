@@ -75,7 +75,7 @@ export default async function NewPublicationPage({ searchParams }: { searchParam
         gapMinutes={minGapMinutes()}
         defaultTz={DEFAULT_TIMEZONE}
         initialKind={q.kind === 'STORY' ? 'STORY' : 'POST'}
-        initialAccountIds={(q.accounts ?? '').split(',').filter((id) => formAccounts.some((a) => a.id === id && a.usable))}
+        initialAccountIds={((q.accounts ?? '') ? (q.accounts ?? '').split(',') : project?.accountId ? [project.accountId] : []).filter((id) => formAccounts.some((a) => a.id === id && a.usable))}
         fromStudio={fromStudio}
         notice={q.project && !fromStudio ? 'Este vídeo do Estúdio não está pronto para publicar (confira se terminou e se o Vercel Blob está conectado).' : undefined}
       />

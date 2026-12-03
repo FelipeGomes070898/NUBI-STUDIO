@@ -17,11 +17,14 @@ export async function createProjectAction(_prev: StudioState, fd: FormData): Pro
     const ws = await getWorkspace();
     const sel = str(fd, 'characterId'); // '' = personagem do grupo; 'none' = sem personagem; id = este
     const aspect = str(fd, 'aspect');
+    const target = str(fd, 'target');
     const r = await createVideoProject({
       workspaceId: ws.id,
       prompt: str(fd, 'prompt'),
       targetSeconds: Number(str(fd, 'seconds')),
-      groupId: optStr(fd, 'groupId') ?? null,
+      // "Para quem é": g:<id> = grupo, a:<id> = perfil/canal
+      groupId: target.startsWith('g:') ? target.slice(2) : null,
+      accountId: target.startsWith('a:') ? target.slice(2) : null,
       characterId: sel === '' ? undefined : sel === 'none' ? null : sel,
       aspect: aspect === '9:16' || aspect === '16:9' ? aspect : undefined,
     });

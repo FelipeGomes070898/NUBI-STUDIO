@@ -3,6 +3,8 @@ import { prisma, type VideoProject, type VideoProjectStatus, type VideoScene } f
 import { isSupported } from '../ai/adapters';
 import { pollVideoJob, runAIJob } from '../ai/jobs';
 import { ensureReferencePrices } from '../ai/providers';
+import { resolveCharacter } from './characters';
+import { readPreset } from './preset';
 import { estimateCost, parsePricing } from '../ai/pricing';
 import { planRoute, RoutingError } from '../ai/routing';
 import { TASK_LABEL } from '../ai/types';
@@ -108,7 +110,9 @@ export interface CreateProjectInput {
   prompt: string;
   targetSeconds: number;
   groupId?: string | null;
-  /** undefined = usa o personagem fixo do grupo; null = sem personagem; id = este personagem. */
+  /** Perfil/canal para o qual o vídeo é criado: define o personagem (e o destino sugerido ao publicar). */
+  accountId?: string | null;
+  /** undefined = usa o personagem fixo do perfil/canal ou do grupo; null = sem personagem; id = este personagem. */
   characterId?: string | null;
   aspect?: '9:16' | '16:9';
 }
@@ -133,9 +137,13 @@ export async function createVideoProject(input: CreateProjectInput) {
 
   const group = input.groupId ? await prisma.accountGroup.findFirst({ where: { id: input.groupId, workspaceId: input.workspaceId } }) : null;
   if (input.groupId && !group) throw new UserError('Grupo não encontrado.');
-  const characterId = input.characterId === undefined ? (group?.characterId ?? null) : input.characterId;
+  const account = input.accountId ? await prisma.socialAccount.findFirst({ where: { id: input.accountId, workspaceId: input.workspaceId }, select: { id: true, videoPreset: true } }) : null;
+  if (input.accountId && !account) throw new UserError('Perfil/canal não encontrado.');
+  const characterId = input.characterId === undefined ? (await resolveCharacter(input.workspaceId, { accountId: account?.id, groupId: group?.id })).characterId : input.characterId;
   if (characterId && !(await prisma.character.count({ where: { id: characterId, workspaceId: input.workspaceId } }))) throw new UserError('Personagem não encontrado.');
-  const aspect = input.aspect ?? (group?.defaultFormat === 'HORIZONTAL_16_9' ? '16:9' : '9:16');
+  // formato: o escolhido > o perfil de vídeo salvo do perfil/canal > o do grupo > vertical
+  const savedAspect = readPreset(account?.videoPreset)?.aspect ?? readPreset(group?.videoPreset)?.aspect;
+  const aspect = input.aspect ?? savedAspect ?? (group?.defaultFormat === 'HORIZONTAL_16_9' ? '16:9' : '9:16');
 
   const durations = plan ? plan.durations : planDurations(target, allowedClipSeconds());
   const est = await estimateProject(input.workspaceId, { idea: prompt, durations, scriptMode: !!plan });
@@ -145,7 +153,7 @@ export async function createVideoProject(input: CreateProjectInput) {
 
   const p = await prisma.videoProject.create({
     data: {
-      workspaceId: input.workspaceId, groupId: group?.id ?? null, characterId, prompt, targetSeconds: target, aspect,
+      workspaceId: input.workspaceId, groupId: group?.id ?? null, accountId: account?.id ?? null, characterId, prompt, targetSeconds: target, aspect,
       status: 'QUEUED', step: 'Na fila', estimatedCost: est.total.toString(),
       scenes: { create: durations.map((seconds, index) => ({ index, seconds, prompt: '' })) },
     },

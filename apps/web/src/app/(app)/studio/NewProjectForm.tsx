@@ -4,23 +4,28 @@ import { allowedClipSeconds, MAX_PROMPT_CHARS, parseScript, planDurations, planS
 import Link from 'next/link';
 import { createProjectAction, type StudioState } from './actions';
 
-export interface FormGroup { id: string; name: string; format: string; characterId: string | null }
+export interface FormGroup { id: string; name: string; format: string; characterId: string | null; aspect: string | null }
+export interface FormAccount { id: string; name: string; platform: string; characterId: string | null; groupCharacterId: string | null; aspect: string | null }
 export interface FormCharacter { id: string; name: string }
 
 const PRESETS = [10, 20, 30, 45, 60];
 
-export function NewProjectForm({ groups, characters, video, readiness, clipSeconds, maxSeconds }: {
-  groups: FormGroup[]; characters: FormCharacter[]; video: { model: string; perSecond: number } | null; readiness: Array<{ task: string; label: string; ok: boolean; model?: string }>; clipSeconds: number[]; maxSeconds: number;
+export function NewProjectForm({ groups, accounts, characters, video, readiness, clipSeconds, maxSeconds }: {
+  groups: FormGroup[]; accounts: FormAccount[]; characters: FormCharacter[]; video: { model: string; perSecond: number } | null; readiness: Array<{ task: string; label: string; ok: boolean; model?: string }>; clipSeconds: number[]; maxSeconds: number;
 }) {
   const [state, action, pending] = useActionState<StudioState, FormData>(createProjectAction, {});
   const [prompt, setPrompt] = useState('');
-  const [groupId, setGroupId] = useState('');
+  const [target, setTarget] = useState(''); // '' | g:<id> | a:<id>
   const [character, setCharacter] = useState('');
   const [seconds, setSeconds] = useState('10');
   const [aspect, setAspect] = useState('');
 
-  const group = groups.find((g) => g.id === groupId);
-  const groupChar = characters.find((c) => c.id === group?.characterId);
+  const group = target.startsWith('g:') ? groups.find((g) => g.id === target.slice(2)) : undefined;
+  const account = target.startsWith('a:') ? accounts.find((a) => a.id === target.slice(2)) : undefined;
+  // de onde vem o personagem: perfil/canal > grupo (o mesmo critério do servidor)
+  const fixedId = account ? (account.characterId ?? account.groupCharacterId) : group?.characterId ?? null;
+  const groupChar = characters.find((c) => c.id === fixedId);
+  const fixedFrom = account ? (account.characterId ? `do perfil ${account.name}` : 'do grupo do perfil') : group ? `do grupo ${group.name}` : '';
   const allowed = clipSeconds.length ? clipSeconds : allowedClipSeconds();
   // Roteiro pronto (CENA 01 … Duração: 10 segundos): cenas e durações vêm do texto
   const script = useMemo(() => {
@@ -33,7 +38,8 @@ export function NewProjectForm({ groups, characters, video, readiness, clipSecon
   const total = durations.reduce((a, b) => a + b, 0);
   const cost = video ? total * video.perSecond : null;
   const missing = readiness.filter((r) => !r.ok);
-  const effectiveAspect = aspect || (group?.format === 'HORIZONTAL_16_9' ? '16:9' : '9:16');
+  const savedAspect = account?.aspect ?? group?.aspect ?? null;
+  const effectiveAspect = aspect || savedAspect || (group?.format === 'HORIZONTAL_16_9' ? '16:9' : '9:16');
 
   return (
     <form action={action} className="stack">
@@ -60,15 +66,16 @@ export function NewProjectForm({ groups, characters, video, readiness, clipSecon
         </div>
       )}
       <div className="row">
-        <label>Grupo (define o personagem fixo e o formato)
-          <select name="groupId" value={groupId} onChange={(e) => { setGroupId(e.target.value); setCharacter(''); }}>
-            <option value="">— sem grupo —</option>
-            {groups.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
+        <label>Para qual perfil, canal ou grupo?
+          <select name="target" value={target} onChange={(e) => { setTarget(e.target.value); setCharacter(''); }}>
+            <option value="">— nenhum (escolher o personagem abaixo) —</option>
+            {groups.length > 0 && <optgroup label="Grupos">{groups.map((g) => <option key={g.id} value={`g:${g.id}`}>{g.name}</option>)}</optgroup>}
+            {accounts.length > 0 && <optgroup label="Perfis e canais">{accounts.map((a) => <option key={a.id} value={`a:${a.id}`}>{a.name} · {a.platform}</option>)}</optgroup>}
           </select>
         </label>
         <label>Personagem
           <select name="characterId" value={character} onChange={(e) => setCharacter(e.target.value)}>
-            <option value="">{groupChar ? `Fixo do grupo: ${groupChar.name}` : group ? 'Grupo sem personagem fixo' : 'Nenhum (escolha um grupo ou um personagem)'}</option>
+            <option value="">{groupChar ? `Fixo ${fixedFrom}: ${groupChar.name}` : target ? 'Sem personagem fixo aqui (cadastre em Personagens)' : 'Nenhum (escolha um destino ou um personagem)'}</option>
             <option value="none">Sem personagem</option>
             {characters.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>

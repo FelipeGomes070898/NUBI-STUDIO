@@ -1,9 +1,11 @@
 import Link from 'next/link';
 import { Flash, type Search } from '@/components/Flash';
 import { ConfirmButton } from '@/components/ConfirmButton';
+import { prisma } from '@social-manager/db';
 import { listCharacters } from '@/server/studio/characters';
 import { getWorkspace } from '@/server/workspace';
 import { deleteCharacterAction } from './actions';
+import { PLATFORM_LABEL } from '@/lib/labels';
 import { CharacterForm } from './CharacterForm';
 
 export const dynamic = 'force-dynamic';
@@ -11,7 +13,18 @@ export const dynamic = 'force-dynamic';
 export default async function CharactersPage({ searchParams }: { searchParams: Search }) {
   const q = await searchParams;
   const ws = await getWorkspace();
-  const characters = await listCharacters(ws.id);
+  const [characters, groups, accounts] = await Promise.all([
+    listCharacters(ws.id),
+    prisma.accountGroup.findMany({ where: { workspaceId: ws.id }, orderBy: { name: 'asc' }, select: { id: true, name: true, characterId: true, character: { select: { name: true } } } }),
+    prisma.socialAccount.findMany({ where: { workspaceId: ws.id }, orderBy: [{ platform: 'asc' }, { displayName: 'asc' }], select: { id: true, displayName: true, platform: true, characterId: true, character: { select: { name: true } } } }),
+  ]);
+  /** Opções de destino para um personagem: avisa quem hoje usa OUTRO personagem. */
+  const targetsFor = (characterId: string | null) => ({
+    groups: groups.map((g) => ({ id: g.id, name: g.name, otherCharacter: g.characterId && g.characterId !== characterId ? g.character?.name : null })),
+    accounts: accounts.map((a) => ({ id: a.id, name: a.displayName, platform: PLATFORM_LABEL[a.platform] ?? a.platform, otherCharacter: a.characterId && a.characterId !== characterId ? a.character?.name : null })),
+    selectedGroupIds: characterId ? groups.filter((g) => g.characterId === characterId).map((g) => g.id) : [],
+    selectedAccountIds: characterId ? accounts.filter((a) => a.characterId === characterId).map((a) => a.id) : [],
+  });
   const blobReady = !!process.env.BLOB_READ_WRITE_TOKEN;
 
   return (
@@ -19,14 +32,14 @@ export default async function CharactersPage({ searchParams }: { searchParams: S
       <div className="pageHead">
         <div>
           <h1>Personagens</h1>
-          <p>O personagem fixo de uma marca. Cadastre uma vez, fixe no grupo (na página do grupo) e ele aparece igual em todos os vídeos criados no Estúdio: a descrição entra em todas as cenas e a imagem guia o vídeo e a thumbnail.</p>
+          <p>O personagem fixo de uma marca. Cadastre uma vez e escolha em que perfil, canal ou grupo ele aparece: ele fica igual em todos os vídeos criados para eles no Estúdio: a descrição entra em todas as cenas e a imagem guia o vídeo e a thumbnail.</p>
         </div>
       </div>
       <Flash ok={q.ok} error={q.error} />
 
       <div className="card">
         <h3>Novo personagem</h3>
-        <div style={{ marginTop: 12 }}><CharacterForm blobReady={blobReady} /></div>
+        <div style={{ marginTop: 12 }}><CharacterForm blobReady={blobReady} targets={targetsFor(null)} /></div>
       </div>
 
       <div className="section"><div><h2>{characters.length} personagem(ns)</h2></div></div>
@@ -44,14 +57,14 @@ export default async function CharactersPage({ searchParams }: { searchParams: S
               <h3>{c.name}</h3>
               <p style={{ margin: '4px 0', fontSize: 13 }}>{c.description}</p>
               <div style={{ fontSize: 12 }}>
-                {c.groups.length ? <>Fixo em: {c.groups.map((g) => <Link key={g.id} href={`/groups/${g.id}`} className="badge">{g.name}</Link>)}</> : <span className="dim">Não está fixo em nenhum grupo (fixe na página do grupo).</span>}
+                {c.groups.length || c.accounts.length ? <>Fixo em: {c.groups.map((g) => <Link key={g.id} href={`/groups/${g.id}`} className="badge">grupo {g.name}</Link>)}{c.accounts.map((a) => <Link key={a.id} href="/accounts" className="badge">{PLATFORM_LABEL[a.platform] ?? a.platform} {a.displayName}</Link>)}</> : <span className="dim">Não está fixo em nenhum perfil, canal ou grupo (marque em &quot;Editar&quot;).</span>}
                 <span className="dim"> · {c._count.projects} vídeo(s)</span>
               </div>
             </div>
           </div>
           <details>
             <summary>Editar</summary>
-            <CharacterForm initial={{ id: c.id, name: c.name, description: c.description, referenceUrls: c.referenceUrls }} blobReady={blobReady} />
+            <CharacterForm initial={{ id: c.id, name: c.name, description: c.description, referenceUrls: c.referenceUrls }} blobReady={blobReady} targets={targetsFor(c.id)} />
             <form action={deleteCharacterAction} style={{ marginTop: 12 }}>
               <input type="hidden" name="entityId" value={c.id} />
               <ConfirmButton className="danger small" message={`Excluir "${c.name}"? Os grupos que o usam ficam sem personagem fixo.`}>Excluir personagem</ConfirmButton>

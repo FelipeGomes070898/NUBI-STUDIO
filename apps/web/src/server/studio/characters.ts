@@ -27,7 +27,7 @@ async function dup<T>(fn: () => Promise<T>): Promise<T> {
 }
 
 export const createCharacter = (workspaceId: string, input: { name: string; description: string; referenceUrls: string[] }) =>
-  dup(() => prisma.character.create({ data: { workspaceId, ...clean(input) } }));
+  dup(() => prisma.character.create({ data: { workspaceId, ...clean(input) }, select: { id: true } }));
 
 export async function updateCharacter(workspaceId: string, id: string, input: { name: string; description: string; referenceUrls: string[] }) {
   const r = await dup(() => prisma.character.updateMany({ where: { id, workspaceId }, data: clean(input) }));
@@ -47,5 +47,53 @@ export async function setGroupCharacter(workspaceId: string, groupId: string, ch
   if (r.count === 0) throw new UserError('Grupo não encontrado.');
 }
 
+/** Personagem fixo de UM perfil/canal (tem prioridade sobre o do grupo). null remove. */
+export async function setAccountCharacter(workspaceId: string, accountId: string, characterId: string | null) {
+  if (characterId && !(await prisma.character.count({ where: { id: characterId, workspaceId } }))) throw new UserError('Personagem não encontrado.');
+  const r = await prisma.socialAccount.updateMany({ where: { id: accountId, workspaceId }, data: { characterId } });
+  if (r.count === 0) throw new UserError('Perfil/canal não encontrado.');
+}
+
+/**
+ * Define ONDE o personagem é o fixo: os grupos e os perfis/canais marcados passam a usá-lo; os que o usavam e
+ * não foram marcados ficam sem personagem fixo. Nunca mexe em grupo/conta que usa outro personagem sem estar marcado.
+ */
+export async function setCharacterTargets(workspaceId: string, characterId: string, t: { groupIds: string[]; accountIds: string[] }) {
+  if (!(await prisma.character.count({ where: { id: characterId, workspaceId } }))) throw new UserError('Personagem não encontrado.');
+  const groupIds = [...new Set(t.groupIds)];
+  const accountIds = [...new Set(t.accountIds)];
+  const [g, a] = await Promise.all([
+    prisma.accountGroup.count({ where: { id: { in: groupIds }, workspaceId } }),
+    prisma.socialAccount.count({ where: { id: { in: accountIds }, workspaceId } }),
+  ]);
+  if (g !== groupIds.length || a !== accountIds.length) throw new UserError('Algum grupo ou perfil escolhido não existe mais. Atualize a página.');
+  await prisma.$transaction([
+    prisma.accountGroup.updateMany({ where: { workspaceId, characterId, id: { notIn: groupIds } }, data: { characterId: null } }),
+    prisma.accountGroup.updateMany({ where: { workspaceId, id: { in: groupIds } }, data: { characterId } }),
+    prisma.socialAccount.updateMany({ where: { workspaceId, characterId, id: { notIn: accountIds } }, data: { characterId: null } }),
+    prisma.socialAccount.updateMany({ where: { workspaceId, id: { in: accountIds } }, data: { characterId } }),
+  ]);
+}
+
+/**
+ * Qual personagem vale para um vídeo: o escolhido na hora > o do perfil/canal > o do grupo escolhido >
+ * o do primeiro grupo do perfil que tenha personagem. Devolve também de onde veio (para a tela explicar).
+ */
+export async function resolveCharacter(workspaceId: string, o: { accountId?: string | null; groupId?: string | null }): Promise<{ characterId: string | null; from: 'account' | 'group' | 'account-group' | null }> {
+  if (o.accountId) {
+    const a = await prisma.socialAccount.findFirst({ where: { id: o.accountId, workspaceId }, select: { characterId: true, memberships: { select: { group: { select: { characterId: true } } }, orderBy: { addedAt: 'asc' } } } });
+    if (a?.characterId) return { characterId: a.characterId, from: 'account' };
+    if (!o.groupId) {
+      const viaGroup = a?.memberships.find((m) => m.group.characterId)?.group.characterId;
+      if (viaGroup) return { characterId: viaGroup, from: 'account-group' };
+    }
+  }
+  if (o.groupId) {
+    const g = await prisma.accountGroup.findFirst({ where: { id: o.groupId, workspaceId }, select: { characterId: true } });
+    if (g?.characterId) return { characterId: g.characterId, from: 'group' };
+  }
+  return { characterId: null, from: null };
+}
+
 export const listCharacters = (workspaceId: string) =>
-  prisma.character.findMany({ where: { workspaceId }, orderBy: { name: 'asc' }, include: { groups: { select: { id: true, name: true } }, _count: { select: { projects: true } } } });
+  prisma.character.findMany({ where: { workspaceId }, orderBy: { name: 'asc' }, include: { groups: { select: { id: true, name: true } }, accounts: { select: { id: true, displayName: true, platform: true } }, _count: { select: { projects: true } } } });
