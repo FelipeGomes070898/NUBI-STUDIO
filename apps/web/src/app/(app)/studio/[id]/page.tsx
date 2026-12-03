@@ -5,7 +5,7 @@ import { Flash, type Search } from '@/components/Flash';
 import { LocalTime } from '@/components/LocalTime';
 import { usd } from '@/server/ai/pricing';
 import { isOwnBlobUrl } from '@/server/blobUrl';
-import { getProject } from '@/server/studio/pipeline';
+import { getProject, readCast } from '@/server/studio/pipeline';
 import { getWorkspace } from '@/server/workspace';
 import { STATUS } from '../status';
 import { cancelAction, regenerateThumbAction, resumeAction, updateCopyAction } from '../actions';
@@ -24,6 +24,7 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
   const [label, tone] = STATUS[p.status];
   const active = ['QUEUED', 'PLANNING', 'GENERATING', 'RENDERING'].includes(p.status);
   const done = p.scenes.filter((s) => s.status === 'DONE').length;
+  const cast = readCast(p.cast) ?? [];
   const publicVideo = !!p.finalUrl && isOwnBlobUrl(p.finalUrl);
 
   return (
@@ -94,10 +95,24 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
         </form>
       </div>
 
+      {(cast.length > 0 || p.autoCast) && (
+        <div className="card" style={{ marginTop: 14 }}>
+          <h3>Elenco do vídeo</h3>
+          {p.cast === null ? <p className="dim" style={{ fontSize: 13 }}>A IA vai ler o roteiro e montar os personagens…</p> : cast.length === 0 ? <p className="dim" style={{ fontSize: 13 }}>Nenhum personagem identificado no roteiro: o vídeo usa só o personagem fixo, se houver.</p> : (
+            <div className="checks" style={{ marginTop: 8 }}>
+              {cast.map((c) => (
+                <Link key={c.id} href="/characters" className={`badge ${c.isNew ? 'ok' : ''}`}>{c.name} · {c.isNew ? 'criado agora' : 'já cadastrado'}{c.portrait === 'done' ? ' · com imagem' : c.portrait === 'pending' ? ' · criando imagem…' : ''}</Link>
+              ))}
+            </div>
+          )}
+          <small className="dim">Os personagens criados ficam em Personagens e podem ser usados nos próximos vídeos{p.accountId || p.groupId ? ' deste perfil/canal/grupo' : ''}.</small>
+        </div>
+      )}
+
       <div className="section"><div><h2>Cenas</h2><p>Cada cena leva a descrição do personagem fixo. O Google gera os clipes; o sistema junta tudo no final.</p></div></div>
       <div className="card" style={{ padding: 0 }}>
         <table>
-          <thead><tr><th>#</th><th>Duração</th><th>Status</th><th>Prompt da cena</th></tr></thead>
+          <thead><tr><th>#</th><th>Duração</th><th>Status</th><th>Quem aparece</th><th>Prompt da cena</th></tr></thead>
           <tbody>
             {p.scenes.map((s) => {
               const [l, t] = SCENE[s.status];
@@ -106,6 +121,7 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
                   <td>{s.index + 1}</td>
                   <td>{s.seconds}s</td>
                   <td><span className={`badge ${t}`}>{l}</span>{s.error && <div style={{ fontSize: 12, marginTop: 4, color: 'var(--err)' }}>{s.error}</div>}</td>
+                  <td style={{ fontSize: 12 }}>{s.castNames.length ? s.castNames.join(', ') : <span className="dim">—</span>}</td>
                   <td>{s.prompt ? <details><summary>ver prompt</summary><pre className="out">{s.prompt}</pre></details> : <span className="dim">aguardando o roteiro</span>}</td>
                 </tr>
               );

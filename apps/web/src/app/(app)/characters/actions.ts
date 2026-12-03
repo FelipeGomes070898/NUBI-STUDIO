@@ -2,7 +2,7 @@
 import { redirect } from 'next/navigation';
 import { run } from '@/lib/action';
 import { requireSession } from '@/lib/auth';
-import { str } from '@/lib/form';
+import { optStr, str } from '@/lib/form';
 import { userMessage } from '@/server/errors';
 import { createCharacter, deleteCharacter, setCharacterTargets, updateCharacter } from '@/server/studio/characters';
 import { getWorkspace } from '@/server/workspace';
@@ -14,7 +14,7 @@ export async function saveCharacterAction(_prev: CharacterState, fd: FormData): 
   await requireSession();
   try {
     const ws = await getWorkspace();
-    const data = { name: str(fd, 'name'), description: str(fd, 'description'), referenceUrls: fd.getAll('referenceUrls').map(String) };
+    const data = { name: str(fd, 'name'), age: optStr(fd, 'age'), description: str(fd, 'description'), referenceUrls: fd.getAll('referenceUrls').map(String) };
     const id = str(fd, 'entityId');
     let characterId = id;
     if (id) await updateCharacter(ws.id, id, data);

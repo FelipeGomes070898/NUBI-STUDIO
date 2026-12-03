@@ -54,7 +54,7 @@ export default async function CharactersPage({ searchParams }: { searchParams: S
               ))}
             </div>
             <div>
-              <h3>{c.name}</h3>
+              <h3>{c.name}{c.age && <span className="dim" style={{ fontSize: 13, fontWeight: 400 }}> · {c.age}</span>}</h3>
               <p style={{ margin: '4px 0', fontSize: 13 }}>{c.description}</p>
               <div style={{ fontSize: 12 }}>
                 {c.groups.length || c.accounts.length ? <>Fixo em: {c.groups.map((g) => <Link key={g.id} href={`/groups/${g.id}`} className="badge">grupo {g.name}</Link>)}{c.accounts.map((a) => <Link key={a.id} href="/accounts" className="badge">{PLATFORM_LABEL[a.platform] ?? a.platform} {a.displayName}</Link>)}</> : <span className="dim">Não está fixo em nenhum perfil, canal ou grupo (marque em &quot;Editar&quot;).</span>}
@@ -64,7 +64,7 @@ export default async function CharactersPage({ searchParams }: { searchParams: S
           </div>
           <details>
             <summary>Editar</summary>
-            <CharacterForm initial={{ id: c.id, name: c.name, description: c.description, referenceUrls: c.referenceUrls }} blobReady={blobReady} targets={targetsFor(c.id)} />
+            <CharacterForm initial={{ id: c.id, name: c.name, description: c.description, referenceUrls: c.referenceUrls, age: c.age }} blobReady={blobReady} targets={targetsFor(c.id)} />
             <form action={deleteCharacterAction} style={{ marginTop: 12 }}>
               <input type="hidden" name="entityId" value={c.id} />
               <ConfirmButton className="danger small" message={`Excluir "${c.name}"? Os grupos que o usam ficam sem personagem fixo.`}>Excluir personagem</ConfirmButton>

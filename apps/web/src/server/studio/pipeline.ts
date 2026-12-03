@@ -1,5 +1,5 @@
 import Decimal from 'decimal.js';
-import { prisma, type VideoProject, type VideoProjectStatus, type VideoScene } from '@social-manager/db';
+import { prisma, Prisma, type VideoProject, type VideoProjectStatus, type VideoScene } from '@social-manager/db';
 import { isSupported } from '../ai/adapters';
 import { pollVideoJob, runAIJob } from '../ai/jobs';
 import { ensureReferencePrices } from '../ai/providers';
@@ -9,13 +9,13 @@ import { estimateCost, parsePricing } from '../ai/pricing';
 import { planRoute, RoutingError } from '../ai/routing';
 import { TASK_LABEL } from '../ai/types';
 import { dec, readSpend } from '../billing/wallet';
-import { assertOwnBlobUrl } from '../blobUrl';
+import { assertOwnBlobUrl, isOwnBlobUrl } from '../blobUrl';
 import { UserError } from '../errors';
 import { storeOutput } from '../outputs';
 import { mediaStore } from '../storage';
 import { fitImage, renderFinal } from './render';
 import {
-  MAX_PROMPT_CHARS, NEGATIVE_PROMPT, allowedClipSeconds, copyPrompt, maxStudioScenes, maxStudioSeconds, parseCopy, parsePlan, parseScript, planDurations, planPrompt, planScript, sceneVideoPrompt, thumbPrompt, type CharacterInfo,
+  MAX_PROMPT_CHARS, NEGATIVE_PROMPT, allowedClipSeconds, castInScene, castPrompt, copyPrompt, matchLibrary, maxStudioScenes, maxStudioSeconds, parseCast, parseCopy, parsePlanScenes, parseScript, planDurations, planPrompt, planScript, portraitPrompt, sceneVideoPrompt, thumbPrompt, type CharacterInfo, type DetectedCharacter,
 } from './prompts';
 
 const ACTIVE: VideoProjectStatus[] = ['QUEUED', 'PLANNING', 'GENERATING', 'RENDERING'];
@@ -31,17 +31,27 @@ const wait = (d: PipelineDeps) => d.sleep ?? ((ms: number) => new Promise<void>(
 
 type Full = VideoProject & {
   scenes: VideoScene[];
-  character: { name: string; description: string; referenceUrls: string[] } | null;
+  character: { name: string; description: string; referenceUrls: string[]; age: string | null } | null;
   group: { clientId: string | null; defaultFormat: string } | null;
 };
 
 const load = (id: string): Promise<Full> =>
   prisma.videoProject.findUniqueOrThrow({
     where: { id },
-    include: { scenes: { orderBy: { index: 'asc' } }, character: { select: { name: true, description: true, referenceUrls: true } }, group: { select: { clientId: true, defaultFormat: true } } },
+    include: { scenes: { orderBy: { index: 'asc' } }, character: { select: { name: true, description: true, referenceUrls: true, age: true } }, group: { select: { clientId: true, defaultFormat: true } } },
   });
 
-const charInfo = (p: Full): CharacterInfo | null => (p.character ? { name: p.character.name, description: p.character.description, referenceUrls: p.character.referenceUrls } : null);
+const charInfo = (p: Full): CharacterInfo | null => (p.character ? { name: p.character.name, description: p.character.description, referenceUrls: p.character.referenceUrls, age: p.character.age } : null);
+
+// ── Elenco do vídeo ───────────────────────────────────────
+
+export interface CastEntry { id: string; name: string; isNew: boolean; portrait: 'pending' | 'done' | 'none' }
+export function readCast(raw: unknown): CastEntry[] | null {
+  if (!Array.isArray(raw)) return null;
+  return raw.flatMap((x): CastEntry[] => (x && typeof x === 'object' && typeof (x as CastEntry).id === 'string' && typeof (x as CastEntry).name === 'string'
+    ? [{ id: (x as CastEntry).id, name: (x as CastEntry).name, isNew: !!(x as CastEntry).isNew, portrait: (['pending', 'done', 'none'] as const).includes((x as CastEntry).portrait) ? (x as CastEntry).portrait : 'none' }]
+    : []));
+}
 const jobTag = (p: { id: string }) => `studio:${p.id}`;
 /** Espaço da resposta do roteiro: ~250 tokens por clipe (cada clipe vira um prompt de cena), no mínimo 2000. */
 const scriptTokens = (clips: number) => Math.min(16_000, Math.max(2000, clips * 250));
@@ -81,13 +91,18 @@ export async function studioReadiness(workspaceId: string): Promise<Readiness[]>
 }
 
 /** Custo máximo do vídeo inteiro (roteiro + textos + thumbnail + clipes) e checagem de saldo ANTES de gastar qualquer coisa. */
-export async function estimateProject(workspaceId: string, o: { idea: string; durations: number[]; scriptMode?: boolean }) {
+export async function estimateProject(workspaceId: string, o: { idea: string; durations: number[]; scriptMode?: boolean; autoCast?: boolean }) {
   const totalSeconds = o.durations.reduce((a, b) => a + b, 0);
   const items = [
     { task: 'SCRIPT' as const, req: { prompt: o.idea, params: { maxOutputTokens: scriptTokens(o.durations.length) } } },
     { task: 'CAPTION' as const, req: { prompt: o.idea, params: { maxOutputTokens: 1000 } } },
     { task: 'IMAGE' as const, req: { prompt: o.idea, params: { imageCount: 1 } } },
     { task: 'VIDEO' as const, req: { prompt: o.idea, params: { durationSec: totalSeconds } } },
+    // elenco: uma leitura do roteiro + (no máximo) 3 retratos de personagens novos
+    ...(o.autoCast === false ? [] : [
+      { task: 'SCRIPT' as const, req: { prompt: o.idea, params: { maxOutputTokens: 1800 } } },
+      ...[0, 1, 2].map(() => ({ task: 'IMAGE' as const, req: { prompt: 'retrato do personagem', params: { imageCount: 1 } } })),
+    ]),
   ];
   const wallet = await prisma.wallet.findUniqueOrThrow({ where: { workspaceId } });
   let total = new Decimal(0);
@@ -97,7 +112,7 @@ export async function estimateProject(workspaceId: string, o: { idea: string; du
     if (r.estimate === null && !wallet.allowUnpricedModels) {
       throw new UserError(`O modelo "${r.model}" (${TASK_LABEL[it.task]}) não tem preço cadastrado. Informe o preço em Central de IA → Modelos para o custo poder ser controlado.`);
     }
-    parts[it.task] = { model: r.model, cost: r.estimate };
+    parts[it.task] = { model: r.model, cost: parts[it.task] ? (parts[it.task]!.cost ?? new Decimal(0)).add(r.estimate ?? 0) : r.estimate };
     total = total.add(r.estimate ?? 0);
   }
   const spend = await readSpend(prisma, workspaceId);
@@ -115,6 +130,8 @@ export interface CreateProjectInput {
   /** undefined = usa o personagem fixo do perfil/canal ou do grupo; null = sem personagem; id = este personagem. */
   characterId?: string | null;
   aspect?: '9:16' | '16:9';
+  /** A IA lê o roteiro, reaproveita personagens da biblioteca pelo nome e cria os novos (padrão: sim). */
+  autoCast?: boolean;
 }
 
 export async function createVideoProject(input: CreateProjectInput) {
@@ -146,7 +163,8 @@ export async function createVideoProject(input: CreateProjectInput) {
   const aspect = input.aspect ?? savedAspect ?? (group?.defaultFormat === 'HORIZONTAL_16_9' ? '16:9' : '9:16');
 
   const durations = plan ? plan.durations : planDurations(target, allowedClipSeconds());
-  const est = await estimateProject(input.workspaceId, { idea: prompt, durations, scriptMode: !!plan });
+  const autoCast = input.autoCast !== false;
+  const est = await estimateProject(input.workspaceId, { idea: prompt, durations, scriptMode: !!plan, autoCast });
   if (est.free.lt(est.total)) {
     throw new UserError(`Saldo insuficiente para este vídeo: custo máximo estimado US$ ${est.total.toFixed(2)} (${durations.length} cena(s), ${est.totalSeconds}s de vídeo); disponível US$ ${est.free.toFixed(2)}. Registre crédito em Custos.`);
   }
@@ -154,7 +172,7 @@ export async function createVideoProject(input: CreateProjectInput) {
   const p = await prisma.videoProject.create({
     data: {
       workspaceId: input.workspaceId, groupId: group?.id ?? null, accountId: account?.id ?? null, characterId, prompt, targetSeconds: target, aspect,
-      status: 'QUEUED', step: 'Na fila', estimatedCost: est.total.toString(),
+      status: 'QUEUED', step: 'Na fila', estimatedCost: est.total.toString(), autoCast, ...(autoCast ? {} : { cast: [] }),
       scenes: { create: durations.map((seconds, index) => ({ index, seconds, prompt: '' })) },
     },
     select: { id: true },
@@ -198,6 +216,9 @@ async function runSteps(projectId: string, deadline: number, deps: PipelineDeps)
     let p = await load(projectId);
     if (!ACTIVE.includes(p.status)) return;
 
+    if (p.autoCast && p.cast === null) { await castStep(p); continue; }
+    const pendingPortrait = readCast(p.cast)?.find((c) => c.portrait === 'pending');
+    if (pendingPortrait) { await portraitStep(p, pendingPortrait); continue; }
     if (p.scenes.some((s) => !s.prompt)) { await planStep(p); continue; }
     if (!p.thumbJobId && !p.thumbError && p.titles.length) await thumbStep(p);
 
@@ -247,20 +268,108 @@ async function askJson<T>(p: Full, task: 'SCRIPT' | 'CAPTION', req: { system: st
   throw new UserError(`${TASK_LABEL[task]}: a IA não devolveu o formato esperado (${lastError}). Tente de novo ou escolha outro modelo em Central de IA.`);
 }
 
+/** Elenco: a IA lê o roteiro, reaproveita personagens da biblioteca pelo nome e cria os novos (descrição + idade). */
+async function castStep(p: Full) {
+  await setStep(p.id, 'Montando o elenco (personagens do roteiro)…', 'PLANNING');
+  const library = await prisma.character.findMany({ where: { workspaceId: p.workspaceId }, orderBy: { name: 'asc' }, select: { id: true, name: true, description: true, age: true, homeAccountId: true, homeGroupId: true } });
+  const inChannel = (c: { homeAccountId: string | null; homeGroupId: string | null }) => (!!p.accountId && c.homeAccountId === p.accountId) || (!!p.groupId && c.homeGroupId === p.groupId);
+  const lib = library.map((c) => ({ id: c.id, name: c.name, description: c.description, age: c.age, inChannelCast: inChannel(c) })).sort((a, z) => Number(!!z.inChannelCast) - Number(!!a.inChannelCast));
+
+  let detected: DetectedCharacter[] = [];
+  try {
+    detected = await askJson(p, 'SCRIPT', castPrompt({ script: p.prompt, library: lib }), parseCast, 1800);
+  } catch (e) {
+    if (!(e instanceof UserError)) throw e; // o elenco é um extra: se a IA falhar aqui o vídeo segue com o personagem fixo
+  }
+
+  const pool: Array<{ id: string; name: string }> = [...library];
+  const entries: CastEntry[] = [];
+  let portraits = 0;
+  for (const d of detected) {
+    const hit = matchLibrary(d, pool);
+    if (hit) {
+      if (!entries.some((x) => x.id === hit.id)) entries.push({ id: hit.id, name: hit.name, isNew: false, portrait: 'none' });
+      continue;
+    }
+    const description = d.description.length >= 10 ? d.description : `Character named ${d.name}${d.role ? `, ${d.role}` : ''}, with a consistent recognizable look in every scene`;
+    let created: { id: string; name: string };
+    try {
+      created = await prisma.character.create({ data: { workspaceId: p.workspaceId, name: d.name, description, age: d.age, homeAccountId: p.accountId, homeGroupId: p.groupId }, select: { id: true, name: true } });
+    } catch (e) {
+      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') { // outro vídeo criou o mesmo nome agora: usa esse
+        const same = await prisma.character.findFirst({ where: { workspaceId: p.workspaceId, name: d.name }, select: { id: true, name: true } });
+        if (same) { if (!entries.some((x) => x.id === same.id)) entries.push({ id: same.id, name: same.name, isNew: false, portrait: 'none' }); continue; }
+      }
+      throw e;
+    }
+    pool.push(created);
+    entries.push({ id: created.id, name: created.name, isNew: true, portrait: portraits++ < 3 ? 'pending' : 'none' });
+  }
+  await prisma.videoProject.update({
+    where: { id: p.id },
+    data: { cast: entries as unknown as Prisma.InputJsonValue, ...(!p.characterId && entries[0] ? { characterId: entries[0].id } : {}) },
+  });
+}
+
+/** Retrato do personagem novo (opcional): vira a imagem de referência quando a cena tem só ele. Falhar aqui não derruba o vídeo. */
+async function portraitStep(p: Full, entry: CastEntry) {
+  await setStep(p.id, `Criando a imagem de ${entry.name}…`, 'PLANNING');
+  let portrait: CastEntry['portrait'] = 'none';
+  try {
+    const c = await prisma.character.findUnique({ where: { id: entry.id } });
+    if (c) {
+      const id = await runAIJob({
+        workspaceId: p.workspaceId, clientId: p.group?.clientId ?? null, requestedBy: jobTag(p), task: 'IMAGE',
+        prompt: portraitPrompt({ name: c.name, description: c.description, age: c.age, aspect: p.aspect }),
+        params: { imageSize: p.aspect === '9:16' ? '1024x1536' : '1536x1024' },
+      });
+      const job = await prisma.aIJob.findUniqueOrThrow({ where: { id } });
+      // só imagens guardadas no nosso Blob servem de referência para o vídeo (o Google precisa de um endereço público)
+      if (job.status === 'SUCCEEDED' && job.outputUrl && isOwnBlobUrl(job.outputUrl)) {
+        await prisma.character.update({ where: { id: c.id }, data: { referenceUrls: [job.outputUrl] } });
+        portrait = 'done';
+      }
+    }
+  } catch (e) {
+    if (!(e instanceof UserError)) console.error('[studio-portrait]', p.id, e);
+  }
+  const cast = (readCast(p.cast) ?? []).map((x) => (x.id === entry.id ? { ...x, portrait } : x));
+  await prisma.videoProject.update({ where: { id: p.id }, data: { cast: cast as unknown as Prisma.InputJsonValue } });
+}
+
 async function planStep(p: Full) {
   await setStep(p.id, 'Escrevendo o roteiro das cenas…', 'PLANNING');
-  const character = charInfo(p);
+  const fixed = charInfo(p);
+  const cast = readCast(p.cast) ?? [];
+  const members = cast.length
+    ? await prisma.character.findMany({ where: { id: { in: cast.map((c) => c.id) }, workspaceId: p.workspaceId }, select: { id: true, name: true, description: true, referenceUrls: true, age: true } })
+    : [];
+  // quem entra no prompt do roteirista: o elenco; o personagem fixo que ficou fora do elenco vale em TODAS as cenas (como sempre)
+  const fixedOutsideCast = fixed && p.characterId && !cast.some((c) => c.id === p.characterId) ? fixed : null;
+  const roster: Array<CharacterInfo & { id: string }> = cast.flatMap((c) => { const m = members.find((x) => x.id === c.id); return m ? [{ id: m.id, name: m.name, description: m.description, referenceUrls: m.referenceUrls, age: m.age }] : []; });
   const durations = p.scenes.map((s) => s.seconds);
   const parsed = parseScript(p.prompt);
   const script = parsed ? { parsed, perScene: planScript(parsed, allowedClipSeconds()).perScene } : undefined;
   // se as cenas gravadas não batem com o roteiro (configuração do Veo mudou), trata como ideia livre
   const useScript = script && script.perScene.flat().join() === durations.join() ? script : undefined;
-  const visuals = await askJson(p, 'SCRIPT', planPrompt({ idea: p.prompt, character, durations, aspect: p.aspect, script: useScript }), (t) => parsePlan(t, durations.length), scriptTokens(durations.length));
+  const castForPrompt = [...(fixedOutsideCast ? [fixedOutsideCast] : []), ...roster];
+  const visuals = await askJson(p, 'SCRIPT', planPrompt({ idea: p.prompt, character: fixed, cast: castForPrompt.length ? castForPrompt : undefined, durations, aspect: p.aspect, script: useScript }), (t) => parsePlanScenes(t, durations.length), scriptTokens(durations.length));
   await setStep(p.id, 'Escrevendo título, descrição, tags e hashtags…');
-  const copy = await askJson(p, 'CAPTION', copyPrompt({ idea: p.prompt, character, scenes: visuals }), parseCopy);
+  const copy = await askJson(p, 'CAPTION', copyPrompt({ idea: p.prompt, character: fixed, scenes: visuals.map((v) => v.visual) }), parseCopy);
+
+  // texto do roteiro de cada clipe (para achar quem aparece mesmo que a IA esqueça de marcar)
+  const clipText: string[] = useScript ? useScript.parsed.scenes.flatMap((sc, i) => useScript.perScene[i]!.map(() => sc.text)) : [];
+  const perScene = visuals.map((v, i) => {
+    const names = castInScene({ visual: v.visual, sceneText: clipText[i], marked: v.characters, cast: roster });
+    const inScene = roster.filter((r) => names.includes(r.name));
+    const chars: CharacterInfo[] = [...(fixedOutsideCast ? [fixedOutsideCast] : []), ...inScene];
+    // imagem de referência só quando há UM personagem na cena (com mais de um, a imagem de um deles apagaria o outro)
+    const ref = chars.length === 1 ? chars[0]!.referenceUrls[0] ?? null : null;
+    return { chars, ref };
+  });
 
   await prisma.$transaction([
-    ...p.scenes.map((s, i) => prisma.videoScene.update({ where: { id: s.id }, data: { prompt: sceneVideoPrompt({ visual: visuals[i]!, character, index: i, total: durations.length }) } })),
+    ...p.scenes.map((s, i) => prisma.videoScene.update({ where: { id: s.id }, data: { prompt: sceneVideoPrompt({ visual: visuals[i]!.visual, characters: perScene[i]!.chars, index: i, total: durations.length }), castNames: perScene[i]!.chars.map((c) => c.name), refUrl: perScene[i]!.ref } })),
     prisma.videoProject.update({
       where: { id: p.id },
       data: { titles: copy.titles, selectedTitle: copy.titles[0], description: copy.description, tags: copy.tags, hashtags: copy.hashtags, status: 'GENERATING', step: 'Gerando as cenas…' },
@@ -302,11 +411,14 @@ export async function makeThumbnail(p: Full) {
 }
 const thumbStep = (p: Full) => makeThumbnail(p);
 
+/** Imagem de referência da cena: a gravada no planejamento; projetos antigos (sem elenco) usam a do personagem fixo. */
+const sceneReference = (p: Full, s: VideoScene): string[] => (s.refUrl ? [s.refUrl] : p.cast === null ? p.character?.referenceUrls.slice(0, 1) ?? [] : []);
+
 async function submitScene(p: Full, s: VideoScene) {
   try {
     const jobId = await runAIJob({
       workspaceId: p.workspaceId, clientId: p.group?.clientId ?? null, requestedBy: jobTag(p), task: 'VIDEO', prompt: s.prompt,
-      params: { durationSec: s.seconds, aspectRatio: p.aspect, negativePrompt: NEGATIVE_PROMPT, referenceImageUrls: p.character?.referenceUrls.slice(0, 1) ?? [] },
+      params: { durationSec: s.seconds, aspectRatio: p.aspect, negativePrompt: NEGATIVE_PROMPT, referenceImageUrls: sceneReference(p, s) },
     });
     const job = await prisma.aIJob.findUniqueOrThrow({ where: { id: jobId } });
     if (job.status === 'FAILED') throw new UserError(job.errorMessage ?? 'o envio da cena falhou');

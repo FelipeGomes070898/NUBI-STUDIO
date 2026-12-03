@@ -118,19 +118,43 @@ export interface CharacterInfo {
   name: string;
   description: string;
   referenceUrls: string[];
+  age?: string | null;
 }
 
 /** Bloco que vai igual em TODAS as cenas e na thumbnail: é o que mantém o personagem fixo. */
 export function characterBlock(c: CharacterInfo | null): string {
   if (!c) return '';
-  return `FIXED CHARACTER "${c.name}" — must appear in every scene with exactly this look, never changing: ${c.description.replace(/\s+/g, ' ').trim()}`;
+  return `FIXED CHARACTER "${c.name}" — must appear in every scene with exactly this look, never changing: ${describeCharacter(c)}`;
+}
+
+/** "age 8. <descrição>": idade e aparência numa linha só. */
+export function describeCharacter(c: CharacterInfo): string {
+  const text = c.description.replace(/\s+/g, ' ').trim();
+  const age = c.age?.trim();
+  return age && !text.toLowerCase().includes(age.toLowerCase()) ? `age ${age}. ${text}` : text;
+}
+
+/** Mais de um personagem na cena: um bloco por personagem, cada um com a própria aparência fixa. */
+export function charactersBlock(list: CharacterInfo[]): string {
+  if (list.length === 0) return '';
+  if (list.length === 1) return characterBlock(list[0]!);
+  const lines = list.map((c) => `- "${c.name}": ${describeCharacter(c)}`).join('\n');
+  return `CHARACTERS IN THIS SCENE — each one must keep exactly its own look, never changing or swapping:\n${lines}`;
 }
 
 // ── Prompts de texto (Claude etc.) ────────────────────────
 
 const JSON_ONLY = 'Responda SOMENTE com JSON válido, sem texto antes ou depois e sem cercas de código.';
 
-export function planPrompt(o: { idea: string; character: CharacterInfo | null; durations: number[]; aspect: string; script?: { parsed: ParsedScript; perScene: number[][] } }) {
+/** Linha(s) de elenco do prompt do roteirista: a IA diz o que cada um faz, sem reescrever a aparência. */
+function castLines(o: { character: CharacterInfo | null; cast?: CharacterInfo[] }): string {
+  if (o.cast?.length) {
+    return `ELENCO (NÃO reescreva a aparência deles, só diga o que fazem; use os nomes exatamente assim em "characters"):\n${o.cast.map((c) => `- ${c.name}${c.age ? ` (${c.age})` : ''}`).join('\n')}\n`;
+  }
+  return o.character ? `Personagem fixo (NÃO reescreva a aparência dele nas cenas, só diga o que ele faz): ${o.character.name}. ${o.character.description}\n` : '';
+}
+
+export function planPrompt(o: { idea: string; character: CharacterInfo | null; cast?: CharacterInfo[]; durations: number[]; aspect: string; script?: { parsed: ParsedScript; perScene: number[][] } }) {
   if (o.script) return scriptPlanPrompt({ ...o, script: o.script });
   const total = o.durations.reduce((a, b) => a + b, 0);
   const vertical = o.aspect === '9:16';
@@ -142,12 +166,12 @@ export function planPrompt(o: { idea: string; character: CharacterInfo | null; d
     prompt:
       `Ideia do vídeo: ${o.idea}\n` +
       `Formato: ${vertical ? 'vertical 9:16' : 'horizontal 16:9'}. Duração total ≈ ${total}s em ${o.durations.length} cena(s) de ${o.durations.join('s, ')}s, nesta ordem.\n` +
-      (o.character ? `Personagem fixo (NÃO reescreva a aparência dele nas cenas, só diga o que ele faz): ${o.character.name}. ${o.character.description}\n` : '') +
-      `Devolva: {"scenes":[{"visual":"..."}]} com EXATAMENTE ${o.durations.length} item(ns). Cada "visual" descreve só o que acontece naquela cena (${o.durations[0]}-${Math.max(...o.durations)}s) e continua a anterior.`,
+      castLines(o) +
+      `Devolva: {"scenes":[{"visual":"..."${o.cast?.length ? ',"characters":["nomes de quem aparece na cena"]' : ''}}]} com EXATAMENTE ${o.durations.length} item(ns). Cada "visual" descreve só o que acontece naquela cena (${o.durations[0]}-${Math.max(...o.durations)}s) e continua a anterior.`,
   };
 }
 
-function scriptPlanPrompt(o: { idea: string; character: CharacterInfo | null; durations: number[]; aspect: string; script: { parsed: ParsedScript; perScene: number[][] } }) {
+function scriptPlanPrompt(o: { idea: string; character: CharacterInfo | null; cast?: CharacterInfo[]; durations: number[]; aspect: string; script: { parsed: ParsedScript; perScene: number[][] } }) {
   const vertical = o.aspect === '9:16';
   const sceneList = o.script.parsed.scenes
     .map((sc, i) => `CENA ${String(sc.number).padStart(2, '0')}${sc.title ? ` — ${sc.title}` : ''} (${sc.seconds}s = ${o.script.perScene[i]!.length} clipe(s) de ${o.script.perScene[i]!.join('s + ')}s):\n${sc.text}`)
@@ -162,9 +186,9 @@ function scriptPlanPrompt(o: { idea: string; character: CharacterInfo | null; du
       (o.script.parsed.preamble ? `Contexto do episódio:\n${o.script.parsed.preamble}\n\n` : '') +
       (o.script.parsed.notes ? `Regras gerais (valem para todas as cenas):\n${o.script.parsed.notes}\n\n` : '') +
       `Formato: ${vertical ? 'vertical 9:16' : 'horizontal 16:9'}.\n` +
-      (o.character ? `Personagem fixo (NÃO reescreva a aparência dele, só diga o que ele faz): ${o.character.name}. ${o.character.description}\n` : '') +
+      castLines(o) +
       `ROTEIRO (${o.script.parsed.scenes.length} cenas, ${o.durations.length} clipes no total):\n\n${sceneList}\n\n` +
-      `Devolva {"scenes":[{"visual":"..."}]} com EXATAMENTE ${o.durations.length} item(ns), na ordem: primeiro os clipes da CENA ${String(o.script.parsed.scenes[0]!.number).padStart(2, '0')}, depois os da seguinte, e assim por diante. ` +
+      `Devolva {"scenes":[{"visual":"..."${o.cast?.length ? ',"characters":["nomes de quem aparece no clipe"]' : ''}}]} com EXATAMENTE ${o.durations.length} item(ns), na ordem: primeiro os clipes da CENA ${String(o.script.parsed.scenes[0]!.number).padStart(2, '0')}, depois os da seguinte, e assim por diante. ` +
       'Uma cena com mais de um clipe é dividida em partes consecutivas: a ação e as falas dela distribuídas em ordem, sem repetir nada, e cada parte continua a anterior.',
   };
 }
@@ -190,9 +214,9 @@ export function thumbPrompt(o: { title: string; character: CharacterInfo | null;
 }
 
 /** Prompt final de cada cena: personagem fixo + estilo contínuo + o que acontece na cena. */
-export function sceneVideoPrompt(o: { visual: string; character: CharacterInfo | null; index: number; total: number }): string {
+export function sceneVideoPrompt(o: { visual: string; character?: CharacterInfo | null; characters?: CharacterInfo[]; index: number; total: number }): string {
   return [
-    characterBlock(o.character),
+    o.characters ? charactersBlock(o.characters) : characterBlock(o.character ?? null),
     `Scene ${o.index + 1} of ${o.total}${o.index > 0 ? ' — continues directly from the previous scene, same character, same place and style unless the action says otherwise' : ''}.`,
     o.visual.trim(),
     'No subtitles, no captions, no on-screen text, no watermark.',
@@ -221,13 +245,18 @@ export function extractJson(text: string): unknown {
   throw new Error('JSON incompleto');
 }
 
-const PlanSchema = z.object({ scenes: z.array(z.object({ visual: z.string().min(3) })).min(1) });
+const PlanSchema = z.object({ scenes: z.array(z.object({ visual: z.string().min(3), characters: z.array(z.string()).optional() })).min(1) });
 
 /** Garante uma cena por clipe: sobra é descartada; falta é erro (melhor refazer do que inventar cena). */
 export function parsePlan(text: string, expected: number): string[] {
+  return parsePlanScenes(text, expected).map((s) => s.visual);
+}
+
+/** Igual a parsePlan, mas também devolve os nomes dos personagens que a IA marcou em cada cena. */
+export function parsePlanScenes(text: string, expected: number): Array<{ visual: string; characters: string[] }> {
   const parsed = PlanSchema.parse(extractJson(text));
   if (parsed.scenes.length < expected) throw new Error(`o roteiro veio com ${parsed.scenes.length} cena(s), esperado ${expected}`);
-  return parsed.scenes.slice(0, expected).map((s) => s.visual.trim().slice(0, 1500));
+  return parsed.scenes.slice(0, expected).map((s) => ({ visual: s.visual.trim().slice(0, 1500), characters: (s.characters ?? []).map((n) => n.trim()).filter(Boolean).slice(0, 8) }));
 }
 
 const CopySchema = z.object({
@@ -257,3 +286,96 @@ export function parseCopy(text: string): CopyResult {
 
 /** Legenda pronta para publicar: descrição + hashtags. */
 export const captionWithHashtags = (description: string, hashtags: string[]) => [description.trim(), hashtags.join(' ')].filter(Boolean).join('\n\n');
+
+// ── Elenco: a IA lê o roteiro e define os personagens ────
+
+/** Minúsculas, sem acento e sem pontuação: "Júlia!" e "julia" são o mesmo nome. */
+export const normName = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
+
+export interface LibraryCharacter { id: string; name: string; description: string; age?: string | null; inChannelCast?: boolean }
+export interface DetectedCharacter { name: string; age: string | null; role: string; description: string; existing: string | null }
+
+export function castPrompt(o: { script: string; library: LibraryCharacter[] }) {
+  const lib = o.library.slice(0, 40);
+  const libLines = lib.map((c) => `- ${c.inChannelCast ? '★ ' : ''}${c.name}${c.age ? ` (${c.age})` : ''}: ${c.description.replace(/\s+/g, ' ').slice(0, 140)}`).join('\n');
+  return {
+    system:
+      'Você é diretor de elenco de vídeos para redes sociais. Você lê o roteiro/ideia e lista os PERSONAGENS que aparecem em cena (pessoas, bichos ou criaturas com nome ou papel recorrente). ' +
+      'Para cada um escreva a descrição VISUAL em INGLÊS para um modelo de imagem/vídeo: rosto, cabelo, pele, corpo, roupa, expressão típica, estilo (ex.: realistic live-action, 3D animation). ' +
+      'Seja concreto e consistente; não cite pessoas reais nem marcas. Se o roteiro já diz idade, roupa ou jeito, RESPEITE. Se faltar algo, invente com bom gosto. ' +
+      'Se um personagem do roteiro é a MESMA pessoa de um da BIBLIOTECA (mesmo nome, ou claramente o mesmo), devolva o nome exato da biblioteca em "existing" e NÃO reescreva a aparência dele. ' + JSON_ONLY,
+    prompt:
+      `ROTEIRO / IDEIA:\n${o.script.slice(0, 14_000)}\n\n` +
+      (lib.length ? `BIBLIOTECA DE PERSONAGENS (já criados; os marcados com ★ são do elenco deste canal):\n${libLines}\n\n` : 'BIBLIOTECA DE PERSONAGENS: vazia.\n\n') +
+      'Devolva: {"characters":[{"name":"nome como aparece no roteiro","age":"idade em texto curto ou null","role":"papel na história em 3 a 6 palavras (português)","description":"visual description in English, 25 to 60 words","existing":"nome exato da biblioteca ou null"}]}. ' +
+      'No máximo 6 personagens, só quem aparece em cena. Se o roteiro não tem personagens (só paisagem, objetos ou narração), devolva {"characters":[]}.',
+  };
+}
+
+const CastSchema = z.object({
+  characters: z.array(z.object({
+    name: z.string().min(1),
+    age: z.union([z.string(), z.number()]).nullish(),
+    role: z.string().nullish(),
+    description: z.string().nullish(),
+    existing: z.string().nullish(),
+  })).default([]),
+});
+
+export function parseCast(text: string): DetectedCharacter[] {
+  const c = CastSchema.parse(extractJson(text));
+  const seen = new Set<string>();
+  const out: DetectedCharacter[] = [];
+  for (const x of c.characters) {
+    const name = x.name.replace(/[<>"]/g, '').replace(/\s+/g, ' ').trim().slice(0, 80);
+    const key = normName(name);
+    if (!key || seen.has(key)) continue;
+    seen.add(key);
+    const existing = x.existing && !/^(null|none|nenhum|n\/a)$/i.test(x.existing.trim()) ? x.existing.trim().slice(0, 80) : null;
+    const age = x.age == null || String(x.age).trim().toLowerCase() === 'null' || !String(x.age).trim() ? null : String(x.age).trim().slice(0, 40);
+    out.push({ name, age, role: (x.role ?? '').trim().slice(0, 80), description: (x.description ?? '').replace(/\s+/g, ' ').trim().slice(0, 900), existing });
+  }
+  return out.slice(0, 6);
+}
+
+/**
+ * Acha na biblioteca o personagem que o roteiro cita: o que a IA apontou em "existing" (se existir de fato),
+ * senão o mesmo nome (sem acento/maiúscula), senão um ÚNICO personagem cujo nome contém o nome citado
+ * ("Luciano" → "Luciano ZEEN"). Na dúvida (dois candidatos) não junta: cria um novo.
+ */
+export function matchLibrary(d: { name: string; existing: string | null }, library: Array<{ id: string; name: string }>): { id: string; name: string } | null {
+  const byName = (n: string) => library.find((c) => normName(c.name) === normName(n));
+  if (d.existing) { const hit = byName(d.existing); if (hit) return hit; }
+  const exact = byName(d.name);
+  if (exact) return exact;
+  const key = normName(d.name);
+  const padded = (n: string) => ` ${normName(n)} `;
+  const contained = library.filter((c) => padded(c.name).includes(` ${key} `));
+  return key && contained.length === 1 ? contained[0]! : null;
+}
+
+/** Quais personagens do elenco estão numa cena: os que a IA marcou + os citados pelo nome no texto da cena. */
+export function castInScene(o: { visual: string; sceneText?: string; marked?: string[]; cast: Array<{ name: string }> }): string[] {
+  const hay = ` ${normName(`${o.visual} ${o.sceneText ?? ''}`)} `;
+  const marked = new Set((o.marked ?? []).map(normName));
+  const first = (n: string) => normName(n).split(' ')[0] ?? '';
+  return o.cast
+    .filter((c) => {
+      const k = normName(c.name);
+      if (!k) return false;
+      if (marked.has(k) || hay.includes(` ${k} `)) return true;
+      // "Luciano ZEEN" também é citado como "Luciano", se nenhum outro personagem começa igual
+      return k.includes(' ') && hay.includes(` ${first(c.name)} `) && o.cast.filter((x) => first(x.name) === first(c.name)).length === 1;
+    })
+    .map((c) => c.name);
+}
+
+/** Retrato de referência de um personagem NOVO (vira a imagem que guia as cenas em que ele aparece sozinho). */
+export function portraitPrompt(o: { name: string; description: string; age?: string | null; aspect: string }): string {
+  const who = describeCharacter({ name: o.name, description: o.description, referenceUrls: [], age: o.age });
+  return [
+    `Character reference portrait of "${o.name}" for a video series, ${o.aspect === '9:16' ? 'vertical 9:16' : 'horizontal 16:9'} composition.`,
+    who,
+    'Upper body, facing the camera, natural expression, neutral soft background, clean even lighting, consistent style. No text, no watermark, no other people.',
+  ].join('\n');
+}

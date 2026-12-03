@@ -1,0 +1,8 @@
+-- AlterTable
+ALTER TABLE "Character" ADD COLUMN "age" TEXT,
+ADD COLUMN "homeAccountId" TEXT,
+ADD COLUMN "homeGroupId" TEXT;
+ALTER TABLE "VideoProject" ADD COLUMN "autoCast" BOOLEAN NOT NULL DEFAULT true,
+ADD COLUMN "cast" JSONB;
+ALTER TABLE "VideoScene" ADD COLUMN "castNames" TEXT[] DEFAULT ARRAY[]::TEXT[],
+ADD COLUMN "refUrl" TEXT;

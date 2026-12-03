@@ -520,6 +520,11 @@ model Character {
   /// Aparência, roupa, estilo, personalidade: entra em TODOS os prompts de cena e de thumbnail.
   description   String   @db.Text
   referenceUrls String[]
+  /// Idade (texto livre: "8 anos", "adulta, 35"); entra no prompt do personagem.
+  age           String?
+  /// Elenco do canal: perfil/canal ou grupo para o qual o personagem foi criado (o roteirista olha o elenco dele primeiro).
+  homeAccountId String?
+  homeGroupId   String?
   createdAt     DateTime @default(now())
 
   workspace Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
@@ -568,6 +573,10 @@ model VideoProject {
   research      Json?
   /// Créditos das mídias de terceiros usadas (vão na descrição).
   credits       String[]           @default([])
+  /// A IA lê o roteiro, reaproveita personagens da biblioteca pelo nome e cria os novos.
+  autoCast      Boolean            @default(true)
+  /// Elenco do vídeo: [{ id, name, isNew, portrait: 'pending' | 'done' | 'none' }]. null = ainda não analisado.
+  cast          Json?
   /// Trava de execução: quem avança o projeto (cron ou navegador) reserva por alguns minutos.
   lockedUntil   DateTime?
   createdAt     DateTime           @default(now())
@@ -608,6 +617,9 @@ model VideoScene {
   /// DOC: job de narração (áudio) e segmento já editado da cena.
   audioJobId String?
   segmentUrl String?
+  /// Personagens que aparecem nesta cena (nomes do elenco) e a imagem de referência usada (só quando é um personagem só).
+  castNames  String[]    @default([])
+  refUrl     String?
 
   project VideoProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
 

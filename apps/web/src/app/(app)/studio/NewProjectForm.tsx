@@ -19,6 +19,7 @@ export function NewProjectForm({ groups, accounts, characters, video, readiness,
   const [character, setCharacter] = useState('');
   const [seconds, setSeconds] = useState('10');
   const [aspect, setAspect] = useState('');
+  const [autoCast, setAutoCast] = useState(true);
 
   const group = target.startsWith('g:') ? groups.find((g) => g.id === target.slice(2)) : undefined;
   const account = target.startsWith('a:') ? accounts.find((a) => a.id === target.slice(2)) : undefined;
@@ -88,6 +89,12 @@ export function NewProjectForm({ groups, accounts, characters, video, readiness,
           </select>
         </label>
       </div>
+      <label className="inline" style={{ alignItems: 'flex-start' }}>
+        <input type="checkbox" name="autoCast" checked={autoCast} onChange={(e) => setAutoCast(e.target.checked)} />
+        <span>Criar os personagens do roteiro automaticamente
+          <small className="dim" style={{ display: 'block' }}>A IA de texto lê o roteiro, reaproveita os personagens que você já tem (pelo nome) e cria os novos (descrição, idade e imagem de referência). Eles ficam salvos em Personagens, no perfil/canal/grupo escolhido, para os próximos vídeos. Custa um pouco mais (1 chamada de texto + até 3 imagens).</small>
+        </span>
+      </label>
       <div className="row">
         <label>Duração (segundos){script ? ' — definida pelo roteiro' : ''}
           <input name="seconds" type="number" min={3} max={maxSeconds} value={script ? String(script.totalSeconds) : seconds} onChange={(e) => setSeconds(e.target.value)} required readOnly={!!script} />

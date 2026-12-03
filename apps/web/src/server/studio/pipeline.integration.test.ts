@@ -31,6 +31,7 @@ d('estúdio de vídeos (ponta a ponta)', () => {
   let chat: Array<{ system: string; user: string }>;
   let planReply: (n: number, attempt: number) => string;
   let copyReply: () => string;
+  let castReply: () => string;
   let imageCalls: Array<{ path: string; ctype: string; hasRef: boolean; prompt: string }>;
   let submits: any[];
   let opPolls: Map<string, number>;
@@ -68,7 +69,8 @@ d('estúdio de vídeos (ponta a ponta)', () => {
           const user = body.messages.find((m: any) => m.role === 'user')?.content ?? '';
           chat.push({ system, user });
           let content: string;
-          if (system.includes('roteirista')) { const n = Number(/EXATAMENTE (\d+)/.exec(user)![1]); content = planReply(n, ++planAttempts); } else content = copyReply();
+          if (system.includes('diretor de elenco')) content = castReply();
+          else if (system.includes('roteirista')) { const n = Number(/EXATAMENTE (\d+)/.exec(user)![1]); content = planReply(n, ++planAttempts); } else content = copyReply();
           return j({ id: 'c', choices: [{ message: { content } }], usage: { prompt_tokens: 100, completion_tokens: 100 } });
         }
         if (req.url === '/v1/images/edits' || req.url === '/v1/images/generations') {
@@ -111,6 +113,7 @@ d('estúdio de vídeos (ponta a ponta)', () => {
     chat = []; imageCalls = []; submits = []; opPolls = new Map(); opFail = new Set(); planAttempts = 0;
     planReply = (n) => JSON.stringify({ scenes: Array.from({ length: n }, (_, i) => ({ visual: `scene ${i + 1}: the boy runs through the park, camera tracking` })) });
     copyReply = () => GOOD_COPY;
+    castReply = () => JSON.stringify({ characters: [] });
     await db.prisma.$executeRawUnsafe(`TRUNCATE "Workspace" CASCADE`);
     await db.prisma.workspace.create({ data: { id: ws, name: 't', wallet: { create: {} } } });
     const a = await prov.createProvider({ workspaceId: ws, name: 'Gateway', kind: 'UNIFIED', baseUrl: `${oaBase}/v1`, apiKey: 'sk-studio-key-1' });
@@ -124,7 +127,7 @@ d('estúdio de vídeos (ponta a ponta)', () => {
     groupId = (await db.prisma.accountGroup.create({ data: { workspaceId: ws, name: 'Luciano ZEEN', defaultFormat: 'VERTICAL_9_16', characterId: ch.id } })).id;
   });
 
-  const create = (o: Partial<Parameters<typeof studio.createVideoProject>[0]> = {}) => studio.createVideoProject({ workspaceId: ws, prompt: 'o Luciano corre num parque e pula uma poça', targetSeconds: 10, groupId, ...o });
+  const create = (o: Partial<Parameters<typeof studio.createVideoProject>[0]> = {}) => studio.createVideoProject({ workspaceId: ws, prompt: 'o Luciano corre num parque e pula uma poça', targetSeconds: 10, groupId, autoCast: false, ...o });
   const run = (id: string, o: Parameters<typeof studio.advanceProject>[1] = {}) => studio.advanceProject(id, { deadlineMs: 60_000, deps: noSleep, ...o });
 
   it('10 segundos viram 2 cenas (6s + 4s, soma exata); o personagem do GRUPO entra sozinho; a estimativa cobre o custo', async () => {
@@ -270,6 +273,90 @@ d('estúdio de vídeos (ponta a ponta)', () => {
     expect((await db.prisma.accountGroup.findUniqueOrThrow({ where: { id: groupId } })).characterId).toBe(ana.id);
     await expect(chars.setCharacterTargets(ws, ana.id, { groupIds: ['x'], accountIds: [] })).rejects.toThrow(/não existe mais/);
     await expect(chars.setCharacterTargets(ws, 'nao-existe', { groupIds: [], accountIds: [] })).rejects.toThrow(/não encontrado/);
+  });
+
+  describe('elenco: personagens criados na hora a partir do roteiro', () => {
+    const ROTEIRO = [
+      'CENA 01 — A CORRIDA', 'Duração: 6 segundos.', 'Luciano corre pelo parque.', '',
+      'CENA 02 — A AVÓ', 'Duração: 4 segundos.', 'Dona Dora, de 72 anos, acena da janela.', '',
+      'CENA 03 — OS DOIS', 'Duração: 4 segundos.', 'Luciano e Dona Dora tomam suco na varanda.',
+    ].join('\n');
+    const DORA = { name: 'Dona Dora', age: '72 anos', role: 'avó do Luciano', description: 'elderly woman, short white curly hair, round glasses, lilac cardigan, warm smile, 3D animated style', existing: null };
+    const planCast = (marks: string[][]) => (n: number) => JSON.stringify({ scenes: Array.from({ length: n }, (_, i) => ({ visual: `scene ${i + 1}: they spend the day together`, characters: marks[i] ?? [] })) });
+
+    it('reaproveita quem já está cadastrado (pelo nome), cria os novos com idade, e cada cena leva só quem aparece nela', async () => {
+      castReply = () => JSON.stringify({ characters: [{ name: 'Luciano', age: '8', role: 'neto', description: 'x', existing: null }, DORA] });
+      const r = await create({ prompt: ROTEIRO, autoCast: true });
+      expect(r.durations).toEqual([6, 4, 4]);
+      planReply = planCast([['Luciano'], ['Dona Dora'], ['Luciano', 'Dona Dora']]);
+      const p = await run(r.id);
+      expect(p.status).toBe('READY');
+
+      // Dora virou personagem da biblioteca, ligada ao grupo (e pode ser usada nos próximos vídeos dele)
+      const dora = await db.prisma.character.findFirstOrThrow({ where: { workspaceId: ws, name: 'Dona Dora' } });
+      expect(dora).toMatchObject({ age: '72 anos', homeGroupId: groupId });
+      expect(dora.description).toMatch(/white curly hair/);
+      expect(await db.prisma.character.count({ where: { workspaceId: ws, name: { startsWith: 'Luciano' } } })).toBe(1); // não duplicou o Luciano
+      expect(p.cast).toEqual([
+        { id: characterId, name: 'Luciano ZEEN', isNew: false, portrait: 'none' },
+        { id: dora.id, name: 'Dona Dora', isNew: true, portrait: 'none' }, // sem Blob (teste): a imagem é gerada mas não vira referência
+      ]);
+      // o retrato da Dora foi pedido à IA de imagem (ela é nova)
+      expect(imageCalls.some((c) => c.prompt.includes('Dona Dora'))).toBe(true);
+
+      // cada cena: quem aparece, o bloco de personagens certo, e imagem de referência só quando há UM personagem com imagem
+      const scenes = [...p.scenes].sort((a, b) => a.index - b.index);
+      expect(scenes.map((s) => s.castNames)).toEqual([['Luciano ZEEN'], ['Dona Dora'], ['Luciano ZEEN', 'Dona Dora']]);
+      expect(scenes[0]!.refUrl).toBe(`${oaBase}/ref.png`);
+      expect(scenes[1]!.refUrl).toBeNull();
+      expect(scenes[2]!.refUrl).toBeNull(); // dois na cena: a imagem de um apagaria o outro
+      expect(scenes[1]!.prompt).toContain('Dona Dora');
+      expect(scenes[1]!.prompt).not.toContain('Luciano ZEEN');
+      expect(scenes[2]!.prompt).toContain('Dona Dora');
+      expect(scenes[2]!.prompt).toContain('camiseta amarela com raio');
+      // o que foi enviado ao Veo bate com isso
+      const byDur = submits.map((s) => ({ image: !!s.instances[0].image, prompt: String(s.instances[0].prompt) }));
+      expect(byDur.filter((x) => x.image)).toHaveLength(1);
+      expect(byDur.find((x) => x.image)!.prompt).toContain('camiseta amarela com raio');
+      // o roteirista recebeu o elenco
+      const plan = chat.find((c) => c.system.includes('roteirista'))!;
+      expect(plan.user + plan.system).toContain('Dona Dora');
+      // custo ligado ao projeto: 1 chamada de elenco + 1 retrato
+      const kinds = (await db.prisma.aIJob.findMany({ where: { requestedBy: `studio:${r.id}` } })).map((j) => j.task).sort();
+      expect(kinds).toEqual(['CAPTION', 'IMAGE', 'IMAGE', 'SCRIPT', 'SCRIPT', 'VIDEO', 'VIDEO', 'VIDEO']);
+      expect((await studio.getProject(ws, r.id))!.reserved.toString()).toBe('0');
+    }, 60_000);
+
+    it('o próximo vídeo do mesmo grupo reaproveita a Dora (não cria outra) e a IA recebe a biblioteca com o elenco do canal', async () => {
+      castReply = () => JSON.stringify({ characters: [DORA] });
+      await run((await create({ prompt: ROTEIRO, autoCast: true })).id);
+      castReply = () => JSON.stringify({ characters: [{ ...DORA, name: 'dora', description: 'outra descrição que deve ser ignorada' }] });
+      chat = [];
+      const second = await run((await create({ prompt: 'a Dona Dora faz bolo na cozinha', targetSeconds: 6, autoCast: true })).id);
+      expect(second.status).toBe('READY');
+      expect(await db.prisma.character.count({ where: { workspaceId: ws, name: { in: ['Dona Dora', 'dora'] } } })).toBe(1);
+      expect((second.cast as Array<{ isNew: boolean }>).every((c) => !c.isNew)).toBe(true);
+      const castCall = chat.find((c) => c.system.includes('diretor de elenco'))!;
+      expect(castCall.user).toContain('★ Dona Dora (72 anos)'); // elenco do canal vem marcado
+    }, 90_000);
+
+    it('se a IA não consegue montar o elenco, o vídeo segue com o personagem fixo (o elenco é um extra)', async () => {
+      castReply = () => 'sem json';
+      const p = await run((await create({ autoCast: true })).id);
+      expect(p.status).toBe('READY');
+      expect(p.cast).toEqual([]);
+      expect(submits.every((s) => String(s.instances[0].prompt).includes('FIXED CHARACTER "Luciano ZEEN"'))).toBe(true);
+      expect(submits.every((s) => !!s.instances[0].image)).toBe(true); // projeto sem elenco usa a imagem do personagem fixo em todas as cenas
+    }, 60_000);
+
+    it('com "criar personagens" desligado nada é chamado nem cobrado; a estimativa inclui o elenco só quando ligado', async () => {
+      const off = await create();
+      await run(off.id);
+      expect(chat.some((c) => c.system.includes('diretor de elenco'))).toBe(false);
+      expect((await db.prisma.videoProject.findUniqueOrThrow({ where: { id: off.id } })).cast).toEqual([]);
+      const on = await create({ autoCast: true });
+      expect(on.estimatedCost.gt(off.estimatedCost)).toBe(true);
+    }, 60_000);
   });
 
   it('antes de gastar: duração fora do limite, grupo/personagem inexistentes e saldo insuficiente são recusados', async () => {

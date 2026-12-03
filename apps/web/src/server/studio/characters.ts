@@ -4,7 +4,9 @@ import { UserError } from '../errors';
 
 export const MAX_REFERENCES = 3;
 
-function clean(input: { name: string; description: string; referenceUrls: string[] }) {
+type CharInput = { name: string; description: string; referenceUrls: string[]; age?: string | null };
+
+function clean(input: CharInput) {
   const name = input.name.trim();
   const description = input.description.trim();
   if (!name) throw new UserError('Informe o nome do personagem.');
@@ -14,7 +16,8 @@ function clean(input: { name: string; description: string; referenceUrls: string
   const urls = [...new Set(input.referenceUrls.map((u) => u.trim()).filter(Boolean))];
   if (urls.length > MAX_REFERENCES) throw new UserError(`No máximo ${MAX_REFERENCES} imagens de referência.`);
   urls.forEach((u) => assertOwnBlobUrl(u, 'imagem do personagem'));
-  return { name, description, referenceUrls: urls };
+  const age = input.age?.trim().slice(0, 40) || null;
+  return { name, description, referenceUrls: urls, age };
 }
 
 async function dup<T>(fn: () => Promise<T>): Promise<T> {
@@ -26,10 +29,10 @@ async function dup<T>(fn: () => Promise<T>): Promise<T> {
   }
 }
 
-export const createCharacter = (workspaceId: string, input: { name: string; description: string; referenceUrls: string[] }) =>
+export const createCharacter = (workspaceId: string, input: CharInput) =>
   dup(() => prisma.character.create({ data: { workspaceId, ...clean(input) }, select: { id: true } }));
 
-export async function updateCharacter(workspaceId: string, id: string, input: { name: string; description: string; referenceUrls: string[] }) {
+export async function updateCharacter(workspaceId: string, id: string, input: CharInput) {
   const r = await dup(() => prisma.character.updateMany({ where: { id, workspaceId }, data: clean(input) }));
   if (r.count === 0) throw new UserError('Personagem não encontrado.');
 }

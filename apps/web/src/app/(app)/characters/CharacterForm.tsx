@@ -12,9 +12,10 @@ export interface CharacterTargets {
   selectedAccountIds: string[];
 }
 
-export function CharacterForm({ initial, blobReady, targets }: { initial?: { id: string; name: string; description: string; referenceUrls: string[] }; blobReady: boolean; targets?: CharacterTargets }) {
+export function CharacterForm({ initial, blobReady, targets }: { initial?: { id: string; name: string; description: string; referenceUrls: string[]; age?: string | null }; blobReady: boolean; targets?: CharacterTargets }) {
   const [state, action, pending] = useActionState<CharacterState, FormData>(saveCharacterAction, {});
   const [name, setName] = useState(initial?.name ?? '');
+  const [age, setAge] = useState(initial?.age ?? '');
   const [description, setDescription] = useState(initial?.description ?? '');
   const [urls, setUrls] = useState<string[]>(initial?.referenceUrls ?? []);
   const [uploading, setUploading] = useState(false);
@@ -47,6 +48,7 @@ export function CharacterForm({ initial, blobReady, targets }: { initial?: { id:
       {urls.map((u) => <input key={u} type="hidden" name="referenceUrls" value={u} />)}
       {state.error && <div className="flash flashErr" role="alert">{state.error}</div>}
       <label>Nome do personagem<input name="name" required maxLength={80} value={name} onChange={(e) => setName(e.target.value)} placeholder="ex.: Luciano ZEEN" /></label>
+      <label>Idade (opcional)<input name="age" maxLength={40} value={age} onChange={(e) => setAge(e.target.value)} placeholder="ex.: 8 anos" /></label>
       <label>Descrição fixa (aparência, roupa, estilo, jeito) — entra em TODAS as cenas e na thumbnail
         <textarea name="description" required minLength={10} maxLength={2000} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Ex.: menino de 8 anos, cabelo cacheado castanho, camiseta amarela com um raio no peito, tênis vermelho, sorriso aberto, estilo desenho 3D colorido" />
       </label>

@@ -26,6 +26,7 @@ export async function createProjectAction(_prev: StudioState, fd: FormData): Pro
       groupId: target.startsWith('g:') ? target.slice(2) : null,
       accountId: target.startsWith('a:') ? target.slice(2) : null,
       characterId: sel === '' ? undefined : sel === 'none' ? null : sel,
+      autoCast: fd.get('autoCast') === 'on',
       aspect: aspect === '9:16' || aspect === '16:9' ? aspect : undefined,
     });
     id = r.id;

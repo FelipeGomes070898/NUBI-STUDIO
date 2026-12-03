@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { captionWithHashtags, characterBlock, extractJson, parseCopy, parsePlan, parseScript, planDurations, planPrompt, planScript, sceneVideoPrompt, thumbPrompt } from './prompts';
+import { captionWithHashtags, castInScene, castPrompt, characterBlock, extractJson, matchLibrary, parseCast, parseCopy, parsePlan, parseScript, planDurations, planPrompt, planScript, portraitPrompt, sceneVideoPrompt, thumbPrompt } from './prompts';
 
 const luciano = { name: 'Luciano ZEEN', description: 'Menino de 8 anos, cabelo cacheado castanho, camiseta amarela com raio, tênis vermelho', referenceUrls: [] };
 
@@ -159,5 +159,41 @@ describe('roteiro pronto (CENA 01 … Duração: 10 segundos)', () => {
     expect(q.prompt).toContain('CENA 01 — O PAI (10s = 2 clipe(s) de 6s + 4s)');
     expect(q.prompt).toContain('Regras gerais');
     expect(q.prompt).not.toContain('próximo vídeo');
+  });
+});
+
+describe('elenco (personagens detectados no roteiro)', () => {
+  const lib = [{ id: '1', name: 'Luciano ZEEN' }, { id: '2', name: 'Júlia Alves' }, { id: '3', name: 'Júlia Costa' }];
+
+  it('parseCast limpa nomes, aceita idade numérica, ignora duplicados e "null" textual', () => {
+    const r = parseCast('```json\n{"characters":[{"name":" Dona  Dora ","age":72,"role":"avó","description":"elderly woman"},{"name":"dona dora","description":"dup"},{"name":"Rex","age":"null","existing":"null"}]}\n```');
+    expect(r).toHaveLength(2);
+    expect(r[0]).toMatchObject({ name: 'Dona Dora', age: '72', role: 'avó' });
+    expect(r[1]).toMatchObject({ name: 'Rex', age: null, existing: null });
+    expect(parseCast('{"characters":[]}')).toEqual([]);
+    expect(() => parseCast('sem json')).toThrow();
+  });
+
+  it('matchLibrary: "existing" da IA, nome sem acento/maiúscula, primeiro nome único; ambíguo não junta', () => {
+    expect(matchLibrary({ name: 'Menino', existing: 'luciano zeen' }, lib)?.id).toBe('1');
+    expect(matchLibrary({ name: 'JULIA ALVES', existing: null }, lib)?.id).toBe('2');
+    expect(matchLibrary({ name: 'Luciano', existing: null }, lib)?.id).toBe('1');
+    expect(matchLibrary({ name: 'Júlia', existing: null }, lib)).toBeNull(); // duas Júlias: cria nova em vez de adivinhar
+    expect(matchLibrary({ name: 'Rex', existing: 'Inexistente' }, lib)).toBeNull();
+  });
+
+  it('castInScene: usa o que a IA marcou e o nome citado no texto (inclusive só o primeiro nome)', () => {
+    const cast = [{ name: 'Luciano ZEEN' }, { name: 'Dona Dora' }];
+    expect(castInScene({ visual: 'the boy runs', marked: ['Dona Dora'], cast })).toEqual(['Dona Dora']);
+    expect(castInScene({ visual: 'a kid waves', sceneText: 'Luciano acena', cast })).toEqual(['Luciano ZEEN']);
+    expect(castInScene({ visual: 'empty street at dawn', cast })).toEqual([]);
+  });
+
+  it('portraitPrompt descreve o personagem, idade e proporção; castPrompt marca o elenco do canal', () => {
+    const t = portraitPrompt({ name: 'Dona Dora', description: 'elderly woman with white curls', age: '72 anos', aspect: '9:16' });
+    expect(t).toMatch(/Dona Dora/); expect(t).toMatch(/vertical 9:16/); expect(t).toMatch(/white curls/); expect(t).toMatch(/72 anos/);
+    const c = castPrompt({ script: 'roteiro x', library: [{ id: '1', name: 'Rex', description: 'dog', inChannelCast: true }] });
+    expect(c.prompt).toContain('★ Rex');
+    expect(castPrompt({ script: 'x', library: [] }).prompt).toContain('BIBLIOTECA DE PERSONAGENS: vazia');
   });
 });
