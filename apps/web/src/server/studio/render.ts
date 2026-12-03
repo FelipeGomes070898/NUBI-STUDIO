@@ -158,3 +158,121 @@ export async function fitImage(bytes: Uint8Array, maxBytes: number): Promise<{ b
     await rm(dir, { recursive: true, force: true }).catch(() => {});
   }
 }
+
+// ── Edição do Modo Documentário: um segmento por cena + união sem reencodar ─────────────
+
+export const FORMAT_SIZE = { '9:16': { w: 720, h: 1280 }, '16:9': { w: 1280, h: 720 } } as const;
+const FPS = 30;
+
+/** Fonte do texto na tela (vai junto no deploy, em assets/fonts). FONT_PATH troca por outra. */
+export async function fontPath(): Promise<string> {
+  if (process.env.FONT_PATH) return process.env.FONT_PATH;
+  const cwd = process.cwd();
+  for (const c of [path.join(cwd, 'assets', 'fonts', 'DejaVuSans-Bold.ttf'), path.join(cwd, 'apps', 'web', 'assets', 'fonts', 'DejaVuSans-Bold.ttf'), '/var/task/apps/web/assets/fonts/DejaVuSans-Bold.ttf']) {
+    try { await access(c, constants.R_OK); return c; } catch { /* próxima */ }
+  }
+  throw new Error('Fonte do texto na tela não encontrada (assets/fonts).');
+}
+
+/** Duração (s) de um arquivo de áudio/vídeo/imagem em memória; 0 se não der para ler. */
+export async function mediaSeconds(bytes: Uint8Array): Promise<number> {
+  const dir = await mkdtemp(path.join(tmpdir(), 'probe-'));
+  try {
+    await writeFile(path.join(dir, 'in'), bytes);
+    return duration(await probe(await ffmpegPath(), path.join(dir, 'in')));
+  } finally {
+    await rm(dir, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
+/** Quebra o texto em linhas de até `max` caracteres (sem cortar palavras) para caber na tela. */
+export function wrapText(text: string, max: number): string {
+  const lines: string[] = [];
+  let cur = '';
+  for (const w of text.replace(/\s+/g, ' ').trim().split(' ')) {
+    if (cur && (cur + ' ' + w).length > max) { lines.push(cur); cur = w; } else cur = cur ? `${cur} ${w}` : w;
+  }
+  if (cur) lines.push(cur);
+  return lines.slice(0, 4).join('\n');
+}
+
+export interface SegmentInput {
+  media: { bytes: Uint8Array; kind: 'video' | 'image' };
+  /** Narração da cena (já pronta); sem ela, mantém o som do clipe (se tiver) ou fica mudo. */
+  audio?: Uint8Array | null;
+  seconds: number;
+  overlay?: string | null;
+  aspect: '9:16' | '16:9';
+  style: { fade: number; zoom: number; textSize: number; textBox: boolean; bars: boolean };
+  /** Acelera/desacelera a narração (0.8 a 1.25) para o total fechar na duração pedida. */
+  tempo?: number;
+}
+
+/** Renderiza UMA cena já editada: enquadra no formato, zoom lento nas imagens, texto animado na tela, fades e áudio. */
+export async function renderSegment(o: SegmentInput): Promise<Buffer> {
+  const bin = await ffmpegPath();
+  const { w, h } = FORMAT_SIZE[o.aspect];
+  const D = Math.max(1, Math.round(o.seconds * 100) / 100);
+  const fade = Math.min(o.style.fade, D / 4);
+  const dir = await mkdtemp(path.join(tmpdir(), 'seg-'));
+  try {
+    const mediaFile = path.join(dir, 'media');
+    await writeFile(mediaFile, o.media.bytes);
+    const args = ['-v', 'error', '-y'];
+    let vf: string;
+    if (o.media.kind === 'image') {
+      const bw = Math.round((w * 1.5) / 2) * 2, bh = Math.round((h * 1.5) / 2) * 2, frames = Math.round(D * FPS);
+      args.push('-loop', '1', '-framerate', String(FPS), '-i', mediaFile);
+      vf = `scale=${bw}:${bh}:force_original_aspect_ratio=increase,crop=${bw}:${bh},zoompan=z='1+${o.style.zoom}*on/${frames}':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s=${w}x${h}:fps=${FPS},setsar=1`;
+    } else {
+      args.push('-stream_loop', '-1', '-i', mediaFile);
+      vf = `scale=${w}:${h}:force_original_aspect_ratio=increase,crop=${w}:${h},setsar=1,fps=${FPS}`;
+    }
+    const hasClipAudio = o.media.kind === 'video' && /Audio:/.test(await probe(bin, mediaFile));
+    let audioChain: string;
+    if (o.audio) {
+      const af = path.join(dir, 'narration');
+      await writeFile(af, o.audio);
+      args.push('-i', af);
+      audioChain = `[1:a]${o.tempo && Math.abs(o.tempo - 1) > 0.01 ? `atempo=${Math.min(1.25, Math.max(0.8, o.tempo))},` : ''}aresample=44100,apad,atrim=0:${D},asetpts=PTS-STARTPTS`;
+    } else if (hasClipAudio) {
+      audioChain = `[0:a]aresample=44100,apad,atrim=0:${D},asetpts=PTS-STARTPTS`;
+    } else {
+      args.push('-f', 'lavfi', '-i', 'anullsrc=r=44100:cl=stereo');
+      audioChain = `[1:a]atrim=0:${D},asetpts=PTS-STARTPTS`;
+    }
+    if (o.overlay?.trim()) {
+      const tf = path.join(dir, 'overlay.txt');
+      await writeFile(tf, wrapText(o.overlay, o.aspect === '9:16' ? 24 : 44));
+      const font = await fontPath();
+      const a = `if(lt(t,0.5),t/0.5,if(gt(t,${D - 0.5}),(${D}-t)/0.5,1))`;
+      vf += `,drawtext=fontfile='${font}':textfile='${tf}':fontsize=${Math.round(h * o.style.textSize)}:fontcolor=white:x=(w-text_w)/2:y=h-text_h-${Math.round(h * (o.style.bars ? 0.14 : 0.1))}:line_spacing=8:${o.style.textBox ? 'box=1:boxcolor=black@0.6:boxborderw=16:' : 'shadowcolor=black@0.8:shadowx=2:shadowy=2:'}alpha='${a}'`;
+    }
+    if (o.style.bars) vf += ',drawbox=x=0:y=0:w=iw:h=ih*0.09:color=black:t=fill,drawbox=x=0:y=ih*0.91:w=iw:h=ih*0.09:color=black:t=fill';
+    if (fade > 0) vf += `,fade=t=in:st=0:d=${fade},fade=t=out:st=${D - fade}:d=${fade}`;
+    const af = fade > 0 ? `${audioChain},afade=t=in:st=0:d=${fade},afade=t=out:st=${D - fade}:d=${fade}[a]` : `${audioChain}[a]`;
+    const out = path.join(dir, 'seg.mp4');
+    await run(bin, [...args, '-filter_complex', `[0:v]${vf}[v];${af}`, '-map', '[v]', '-map', '[a]', '-t', String(D), '-r', String(FPS), '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-ar', '44100', '-ac', '2', '-b:a', '128k', '-movflags', '+faststart', out], 180_000);
+    return await readFile(out);
+  } finally {
+    await rm(dir, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
+/** Une os segmentos (todos com os mesmos parâmetros) SEM reencodar: rápido mesmo para vídeos longos. */
+export async function concatSegments(segments: Uint8Array[]): Promise<RenderResult> {
+  if (!segments.length) throw new Error('Nenhum segmento para unir.');
+  const bin = await ffmpegPath();
+  const dir = await mkdtemp(path.join(tmpdir(), 'cat-'));
+  try {
+    const files: string[] = [];
+    for (let i = 0; i < segments.length; i++) { const f = path.join(dir, `s${String(i).padStart(5, '0')}.mp4`); await writeFile(f, segments[i]!); files.push(f); }
+    await writeFile(path.join(dir, 'list.txt'), files.map((f) => `file '${f}'`).join('\n'));
+    const out = path.join(dir, 'final.mp4');
+    await run(bin, ['-v', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', path.join(dir, 'list.txt'), '-c', 'copy', '-movflags', '+faststart', out], 280_000);
+    const info = await probe(bin, out);
+    return { bytes: await readFile(out), ...dims(info), seconds: Math.round(duration(info) * 10) / 10 };
+  } finally {
+    await rm(dir, { recursive: true, force: true }).catch(() => {});
+  }
+}

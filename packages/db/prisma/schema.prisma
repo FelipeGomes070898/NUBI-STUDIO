@@ -204,6 +204,8 @@ model AccountGroup {
   name          String
   description   String?
   defaultFormat VideoFormat @default(FLEXIBLE)
+  /// Perfil de vídeo salvo: { aspect, seconds, mode, sourceMode, style, voice } (ver server/studio/preset.ts).
+  videoPreset   Json?
   isActive      Boolean     @default(true)
   createdAt     DateTime    @default(now())
 
@@ -231,6 +233,8 @@ model SocialAccount {
   refreshTokenCiphertext String?
   tokenExpiresAt         DateTime?
   scopes                 String[]
+  /// Perfil de vídeo salvo deste perfil/canal (mesmo formato do grupo).
+  videoPreset            Json?
   isActive               Boolean          @default(true)
   createdAt              DateTime         @default(now())
 
@@ -545,6 +549,18 @@ model VideoProject {
   finalUrl       String?
   finalMediaId   String?
   estimatedCost  Decimal?           @db.Decimal(14, 6)
+  /// "AI" = só cenas de IA (Veo); "DOC" = documentário: pesquisa, narração, mídia real + IA, edição.
+  mode           String             @default("AI")
+  /// DOC: de onde vêm as imagens/vídeos: "AI" | "STOCK" (internet) | "MIXED".
+  sourceMode     String             @default("MIXED")
+  /// DOC: estilo de edição (ver server/studio/styles.ts).
+  style          String             @default("documentary")
+  /// DOC: voz da narração ("none" = sem narração).
+  voice          String?
+  /// DOC: tema pesquisado: capítulos e fontes { outline, sources[] }.
+  research       Json?
+  /// Créditos das mídias de terceiros usadas (vão na descrição).
+  credits        String[]           @default([])
   /// Trava de execução: quem avança o projeto (cron ou navegador) reserva por alguns minutos.
   lockedUntil    DateTime?
   createdAt      DateTime           @default(now())
@@ -570,6 +586,20 @@ model VideoScene {
   clipUrl   String?
   error     String?
   attempts  Int         @default(0)
+  /// DOC: "AI" (Veo) ou "STOCK" (vídeo/imagem real da internet).
+  kind      String      @default("AI")
+  /// DOC: capítulo a que a cena pertence.
+  chapter   Int         @default(0)
+  narration String?     @db.Text
+  /// DOC: texto que aparece na tela.
+  overlay   String?
+  /// DOC: termos de busca (inglês) para mídia real; "video" ou "image".
+  query     String?
+  mediaKind String?
+  credit    String?
+  /// DOC: job de narração (áudio) e segmento já editado da cena.
+  audioJobId String?
+  segmentUrl String?
 
   project VideoProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
 
