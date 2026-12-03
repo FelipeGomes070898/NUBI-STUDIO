@@ -113,6 +113,9 @@ pre.out{white-space:pre-wrap;background:#0d1119;border:1px solid #232a37;border-
   .presetGrid,.checks{grid-template-columns:1fr}
   .row>*{flex:1 1 100%}
   .row>button,.row>.noflex{flex:0 0 auto}
+  .row>.noflex{max-width:100%;min-width:0} /* grupos de botões quebram de linha em vez de estourar o cartão */
+  .main,.card{min-width:0}
+  html,body{overflow-x:hidden}
   input,select,textarea{font-size:16px;padding:11px 10px} /* 16px evita o zoom automático do iPhone */
   button,.btn{padding:11px 16px;font-size:14px;min-height:42px}
   .small{padding:9px 12px;font-size:13px;min-height:38px}
