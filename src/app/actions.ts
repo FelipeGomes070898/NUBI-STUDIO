@@ -8,10 +8,11 @@ import { audit, db, now } from "@/lib/db";
 import { hashPassword, uid, verifyPassword } from "@/lib/crypto";
 import { createSession, destroySession, ownedChannel, requireUser } from "@/lib/auth";
 import { generateChannelPackage, type Identity, type Metadata } from "@/lib/ai-tasks";
-import { AppError, toView, notConfigured, type ErrView } from "@/lib/errors";
+import { AppError, toView, notConfigured, httpJson, type ErrView } from "@/lib/errors";
 import { errQuery } from "@/lib/flash";
 import { authUrl, disconnect, fetchStats, getAccount, newState, saveCreds, verifyAccount, applyChannelSettings, applyBanner } from "@/lib/youtube";
-import { saveProvider, removeProvider, resolve, type Kind } from "@/lib/providers/registry";
+import { saveProvider, removeProvider, resolve, setModels, type Kind } from "@/lib/providers/registry";
+import { apiUrl } from "@/lib/providers/url";
 import { testLLM } from "@/lib/providers/llm";
 import { testImage, generateImage } from "@/lib/providers/image";
 import { testVoice } from "@/lib/providers/voice";
@@ -157,9 +158,23 @@ export async function setManualForm(f: FormData) { await setManual(str(f, "chann
 // ---------- provedores ----------
 export async function saveProviderForm(f: FormData) {
   const user = await requireUser(); const kind = str(f, "kind") as Kind;
-  try { saveProvider(kind, user.id, { provider: str(f, "provider"), apiKey: str(f, "apiKey"), model: str(f, "model"), baseUrl: str(f, "baseUrl"), makeDefault: f.get("makeDefault") === "on" }); }
+  try { saveProvider(kind, user.id, { provider: str(f, "provider"), apiKey: str(f, "apiKey"), model: str(f, "model"), baseUrl: str(f, "baseUrl"), name: str(f, "name"), makeDefault: f.get("makeDefault") === "on" }); }
   catch (e) { back("/settings/providers", toView(e, { what: "Salvar provedor", integration: "Provedores", userId: user.id })); }
   back("/settings/providers", undefined, "Provedor salvo (chave criptografada). Use Testar conexão.");
+}
+/** Lista os modelos que o gateway oferece (GET {base}/models) e guarda para sugestão. */
+export async function syncModelsForm(f: FormData) {
+  const user = await requireUser(); const kind = str(f, "kind") as Kind, p = str(f, "provider");
+  let n = 0;
+  try {
+    const r = resolve(kind, user.id, p, true);
+    if (!r || r.id !== p || !r.baseUrl || !r.apiKey) throw notConfigured("Gateway", "Listar modelos", ["URL base", "chave de API"], "Salve nome, URL base, modelo e chave primeiro.");
+    const j = await httpJson<{ data?: { id: string }[] }>(apiUrl(r.baseUrl, "/models"), { headers: { authorization: `Bearer ${r.apiKey}` }, timeoutMs: 30_000 }, { what: "Listar modelos", integration: `Gateway ${r.label}` });
+    const ids = (j.data ?? []).map((m) => m.id).filter(Boolean);
+    if (!ids.length) throw new AppError({ what: "Listar modelos", why: "O gateway respondeu, mas sem lista de modelos (/models).", integration: `Gateway ${r.label}`, fix: "Digite o ID do modelo manualmente conforme a documentação do gateway.", retryable: false });
+    setModels(kind, user.id, p, ids); n = ids.length;
+  } catch (e) { if (e instanceof Error && e.message === "NEXT_REDIRECT") throw e; back("/settings/providers", toView(e, { what: "Listar modelos", integration: `Provedor ${p}`, userId: user.id })); }
+  back("/settings/providers", undefined, `${n} modelos encontrados. Escolha na lista do campo Modelo.`);
 }
 export async function removeProviderForm(f: FormData) {
   const user = await requireUser(); removeProvider(str(f, "kind") as Kind, user.id, str(f, "provider"));

@@ -27,3 +27,13 @@ Os stubs imitam os protocolos; **não substituem teste contra os serviços reais
 
 ## Limitações conhecidas
 Armazenamento local (sem S3/GCS); fila de jobs em processo (um render por vez, retoma como "falhou → tentar novamente" após reinício); sem geração de vídeo por IA (render por imagens animadas); sem pesquisa web (fontes do roteiro são sugeridas por IA e marcadas como não verificadas); retenção/CTR/tráfego do Analytics não implementados; SQLite no lugar de PostgreSQL.
+
+## Gateway de terceiros (ex.: APIPROMAX, OpenRouter) — Gemini e outros
+
+Em **Configurações → Provedores de IA**, os cartões "Gateway de terceiros (compatível com OpenAI)" (texto, imagem e voz) aceitam qualquer serviço que fale o protocolo OpenAI:
+
+1. **Nome** (livre), **URL base** (normalmente termina em `/v1`; copie da documentação do gateway — o sistema não assume nenhuma), **chave** (digitada só nesta tela; salva criptografada) e **modelo** (ID exato, ex. um modelo Gemini).
+2. **Salvar** → **Listar modelos** (consulta `GET {base}/models`) → **Testar conexão**.
+3. Chamadas: `/chat/completions`, `/images/generations`, `/audio/speech`. Se o gateway recusar `response_format` ou `size`, o sistema repete sem esses campos.
+
+Limites: vídeo generativo (Veo) **não** passa pelo protocolo OpenAI e não está implementado. A chave de um gateway não funciona no cartão "Google" nativo (`AIza…`). Testado apenas contra um stub local do protocolo, não contra o APIPROMAX real.

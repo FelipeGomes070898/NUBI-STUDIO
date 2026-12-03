@@ -1,6 +1,7 @@
 import { AppError, httpJson, notConfigured } from "../errors";
 import { usage } from "../db";
 import { resolve, recordResult, type Resolved } from "./registry";
+import { apiUrl } from "./url";
 
 export const llmConfigured = (userId: string) => !!resolve("ai", userId);
 export const NO_LLM_FIX = "Configure um provedor em Configurações → Provedores de IA (ou defina ANTHROPIC_API_KEY / OPENAI_API_KEY no servidor).";
@@ -9,18 +10,24 @@ async function callProvider(p: Resolved, system: string, prompt: string, maxToke
   const ctx = { what: "Chamada ao modelo de linguagem", integration: `IA: ${p.label}` };
   if (p.id === "anthropic") {
     const base = p.baseUrl || "https://api.anthropic.com";
-    const j = await httpJson<{ content: { text?: string }[]; usage?: { input_tokens: number; output_tokens: number } }>(`${base}/v1/messages`, {
+    const j = await httpJson<{ content: { text?: string }[]; usage?: { input_tokens: number; output_tokens: number } }>(apiUrl(base, "/messages"), {
       method: "POST", headers: { "x-api-key": p.apiKey!, "anthropic-version": "2023-06-01", "content-type": "application/json" },
       body: JSON.stringify({ model: p.model, max_tokens: maxTokens, system, messages: [{ role: "user", content: prompt }] }), timeoutMs: 300_000,
     }, ctx);
     return { text: j.content.map((b) => b.text ?? "").join(""), tin: j.usage?.input_tokens ?? 0, tout: j.usage?.output_tokens ?? 0 };
   }
-  const base = p.baseUrl || "https://api.openai.com";
-  const j = await httpJson<{ choices: { message: { content: string } }[]; usage?: { prompt_tokens: number; completion_tokens: number } }>(`${base}/v1/chat/completions`, {
+  const url = apiUrl(p.baseUrl || "https://api.openai.com", "/chat/completions");
+  type Resp = { choices: { message: { content: string } }[]; usage?: { prompt_tokens: number; completion_tokens: number } };
+  const call = (jsonMode: boolean) => httpJson<Resp>(url, {
     method: "POST", headers: { authorization: `Bearer ${p.apiKey}`, "content-type": "application/json" },
-    body: JSON.stringify({ model: p.model, max_completion_tokens: maxTokens, response_format: { type: "json_object" },
+    body: JSON.stringify({ model: p.model, [p.id === "openai" ? "max_completion_tokens" : "max_tokens"]: maxTokens, ...(jsonMode ? { response_format: { type: "json_object" } } : {}),
       messages: [{ role: "system", content: system }, { role: "user", content: prompt }] }), timeoutMs: 300_000,
   }, ctx);
+  let j: Resp;
+  try { j = await call(true); }
+  catch (e) { // alguns gateways/modelos (ex.: Gemini via gateway) não aceitam response_format: repete sem ele
+    if (e instanceof AppError && /HTTP 400/.test(e.view.why) && /response_format|json_object|json mode|unsupported/i.test(e.view.why)) j = await call(false); else throw e;
+  }
   return { text: j.choices[0]?.message?.content ?? "", tin: j.usage?.prompt_tokens ?? 0, tout: j.usage?.completion_tokens ?? 0 };
 }
 

@@ -5,6 +5,7 @@ import { promisify } from "node:util";
 import { AppError, httpError, notConfigured } from "../errors";
 import { usage } from "../db";
 import { resolve, recordResult } from "./registry";
+import { apiUrl } from "./url";
 
 const run = promisify(execFile);
 export type Orientation = "landscape" | "portrait" | "square";
@@ -33,15 +34,18 @@ export async function generateImage(opts: { userId: string; channelId?: string |
     usage(opts.userId, opts.channelId ?? null, "image", "local", "gradients", 0, 1, true);
     return { source: "local", model: "gradients" };
   }
+  const gw = p.id !== "openai";
   const dalle = p.model.startsWith("dall-e");
   const size = dalle ? { landscape: "1792x1024", portrait: "1024x1792", square: "1024x1024" }[opts.orientation] : { landscape: "1536x1024", portrait: "1024x1536", square: "1024x1024" }[opts.orientation];
-  const body: Record<string, unknown> = { model: p.model, prompt: opts.prompt.slice(0, 3900), size, n: 1 };
-  if (dalle) body.response_format = "b64_json";
-  const ctx = { what: "Gerar imagem", integration: "Imagem: OpenAI" };
-  let res: Response;
-  try {
-    res = await fetch(`${p.baseUrl || "https://api.openai.com"}/v1/images/generations`, { method: "POST", headers: { authorization: `Bearer ${p.apiKey}`, "content-type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(240_000) });
-  } catch (e) { throw new AppError({ ...ctx, why: `Sem resposta: ${e instanceof Error ? e.message : e}`, fix: "Verifique a rede do servidor e tente novamente.", retryable: true }); }
+  const base: Record<string, unknown> = { model: p.model, prompt: opts.prompt.slice(0, 3900), n: 1 };
+  if (dalle) base.response_format = "b64_json";
+  const ctx = { what: "Gerar imagem", integration: `Imagem: ${p.label}` };
+  const post = async (body: Record<string, unknown>) => {
+    try { return await fetch(apiUrl(p.baseUrl || "https://api.openai.com", "/images/generations"), { method: "POST", headers: { authorization: `Bearer ${p.apiKey}`, "content-type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(240_000) }); }
+    catch (e) { throw new AppError({ ...ctx, why: `Sem resposta: ${e instanceof Error ? e.message : e}`, fix: "Verifique a rede do servidor e tente novamente.", retryable: true }); }
+  };
+  let res = await post({ ...base, size });
+  if (gw && res.status === 400) res = await post(base); // gateway pode não aceitar 'size'/proporção: repete sem; o render recorta para o formato do vídeo
   if (!res.ok) { const err = await httpError(res, ctx); recordResult("image", opts.userId, p.id, false, err.view.why); usage(opts.userId, opts.channelId ?? null, "image", p.id, p.model, 0, 0, false); throw err; }
   const j = (await res.json()) as { data: { b64_json?: string; url?: string }[] };
   const d = j.data?.[0];
@@ -52,7 +56,7 @@ export async function generateImage(opts: { userId: string; channelId?: string |
   fs.writeFileSync(opts.out, buf);
   usage(opts.userId, opts.channelId ?? null, "image", p.id, p.model, 0, 1, true);
   recordResult("image", opts.userId, p.id, true);
-  return { source: "openai", model: p.model };
+  return { source: "openai", model: p.id === "openai" ? p.model : `${p.id}:${p.model}` };
 }
 
 /** Teste: valida a chave sem gerar imagem (sem custo) consultando o modelo. */
@@ -60,8 +64,9 @@ export async function testImage(userId: string, provider: string) {
   const p = resolve("image", userId, provider);
   if (!p || p.id !== provider) throw notConfigured(`Imagem: ${provider}`, "Testar conexão", ["OPENAI_API_KEY"], "Salve a chave em Configurações → Provedores de IA.");
   if (p.id === "local") { await run("ffmpeg", ["-version"]); return { model: "gradients (local)" }; }
-  const res = await fetch(`${p.baseUrl || "https://api.openai.com"}/v1/models/${encodeURIComponent(p.model)}`, { headers: { authorization: `Bearer ${p.apiKey}` }, signal: AbortSignal.timeout(30_000) }).catch((e) => { throw new AppError({ what: "Testar imagem", why: String(e), integration: "Imagem: OpenAI", fix: "Verifique a rede.", retryable: true }); });
-  if (!res.ok) { const e = await httpError(res, { what: "Testar provedor de imagem", integration: "Imagem: OpenAI" }); recordResult("image", userId, p.id, false, e.view.why); throw e; }
+  const url = p.id === "openai" ? apiUrl(p.baseUrl || "https://api.openai.com", `/models/${encodeURIComponent(p.model)}`) : apiUrl(p.baseUrl!, "/models");
+  const res = await fetch(url, { headers: { authorization: `Bearer ${p.apiKey}` }, signal: AbortSignal.timeout(30_000) }).catch((e) => { throw new AppError({ what: "Testar imagem", why: String(e), integration: `Imagem: ${p.label}`, fix: "Verifique a rede e a URL base.", retryable: true }); });
+  if (!res.ok) { const e = await httpError(res, { what: "Testar provedor de imagem", integration: `Imagem: ${p.label}` }); recordResult("image", userId, p.id, false, e.view.why); throw e; }
   recordResult("image", userId, p.id, true);
   return { model: p.model };
 }

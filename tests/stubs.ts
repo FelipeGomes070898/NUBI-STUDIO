@@ -68,6 +68,18 @@ export async function startStubs(): Promise<Ctl> {
       return json(200, { items });
     }
     if (p === "/yt/videos" && req.method === "PUT") { if (!authed()) return; const b = JSON.parse(raw.toString()); if (!state.videos[b.id]) return json(404, {}); state.videos[b.id].status = { ...state.videos[b.id].status, ...b.status }; if (!("publishAt" in b.status)) delete state.videos[b.id].status.publishAt; state.lastUpdate = b; return json(200, {}); }
+    // ---- Gateway de terceiros (imita quirks: sem response_format/size, exige max_tokens)
+    if (p.startsWith("/gw/v1/")) {
+      const g = p.slice(6); if (bearer !== "sk-gw-good") return json(401, { error: { message: "gateway: invalid token" } });
+      state.gw = state.gw ?? { chat: 0, img: 0, tts: 0, rejected: 0 };
+      if (g === "/models") return json(200, { data: [{ id: "gemini-2.5-pro" }, { id: "gemini-2.5-flash-image" }, { id: "gemini-tts" }] });
+      const b = raw.length ? JSON.parse(raw.toString()) : {};
+      if (g === "/chat/completions") { if (b.response_format) { state.gw.rejected++; return json(400, { error: { message: "response_format json_object is unsupported for this model" } }); }
+        if (b.max_completion_tokens) return json(400, { error: { message: "unknown parameter max_completion_tokens" } });
+        state.gw.chat++; state.gw.model = b.model; return json(200, { choices: [{ message: { content: JSON.stringify(llm(b.messages[1].content, state)) } }], usage: { prompt_tokens: 5, completion_tokens: 7 } }); }
+      if (g === "/images/generations") { if (b.size) { state.gw.rejected++; return json(400, { error: { message: "size not supported" } }); } state.gw.img++; return json(200, { data: [{ b64_json: fs.readFileSync(png).toString("base64") }] }); }
+      if (g === "/audio/speech") { state.gw.tts++; res.writeHead(200, { "content-type": "audio/mpeg" }); return res.end(fs.readFileSync(mp3)); }
+    }
     // ---- IA (OpenAI/Anthropic compatíveis)
     if (p === "/v1/models/gpt-image-1" || p === "/v1/models/tts-1") return bearer === "sk-good" ? json(200, { id: p.split("/").pop() }) : json(401, { error: { message: "Incorrect API key provided" } });
     if (p === "/v1/images/generations") { if (bearer !== "sk-good") return json(401, { error: { message: "bad key" } }); state.imgCalls = (state.imgCalls ?? 0) + 1; return json(200, { data: [{ b64_json: fs.readFileSync(png).toString("base64") }] }); }

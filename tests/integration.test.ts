@@ -203,4 +203,24 @@ test("Voz: espeak-ng local gera WAV real com duração medida; OpenAI(stub) gera
   const { voice } = await L(); const a = await voice.synthesize({ userId: "u2", text: "Olá, mundo. Isto é um teste.", language: "pt-BR", voice: "m1", speed: 1, style: "neutra", out: path.join(tmp, "v.wav"), provider: "local" });
   assert.ok(a.duration > 1); const b = await voice.synthesize({ userId: "u1", text: "Teste", language: "pt-BR", voice: "alloy", speed: 1, style: "neutra", out: path.join(tmp, "v.mp3"), provider: "openai" }); assert.ok(b.duration > 1);
 });
+test("Gateway de terceiros: texto/imagem/voz via URL base própria, fallbacks de quirks, listagem de modelos e validação", async () => {
+  const { reg, llm, img, voice } = await L(); const base = `${S.url}/gw/v1`;
+  assert.throws(() => reg.saveProvider("ai", "u1", { provider: "gateway", apiKey: "sk-gw-good", model: "gemini-2.5-pro" }), /URL base/);
+  assert.throws(() => reg.saveProvider("ai", "u1", { provider: "gateway", apiKey: "sk-gw-good", baseUrl: base }), /modelo/);
+  assert.throws(() => reg.saveProvider("ai", "u1", { provider: "gateway", baseUrl: base, model: "m" }), /chave/);
+  reg.saveProvider("ai", "u1", { provider: "gateway", name: "APIPROMAX", apiKey: "sk-gw-good", baseUrl: base, model: "gemini-2.5-pro" });
+  assert.equal(reg.resolve("ai", "u1", "gateway")?.label, "APIPROMAX (gateway)");
+  const raw = JSON.stringify(reg.providerRows("ai", "u1")); assert.ok(!raw.includes("sk-gw-good"));
+  assert.equal((await llm.testLLM("u1", "gateway")).model, "gemini-2.5-pro");
+  assert.ok(S.state.gw.rejected >= 1 && S.state.gw.chat >= 1, "deve repetir sem response_format");
+  reg.saveProvider("ai", "u1", { provider: "gateway", apiKey: "sk-gw-bad", baseUrl: base, model: "x" });
+  await assert.rejects(() => llm.testLLM("u1", "gateway"), (e: any) => /HTTP 401/.test(e.view.why) && /APIPROMAX/.test(e.view.integration));
+  reg.saveProvider("image", "u1", { provider: "gateway", name: "APIPROMAX", apiKey: "sk-gw-good", baseUrl: base, model: "gemini-2.5-flash-image" });
+  const o = path.join(tmp, "gw.png"); const r = await img.generateImage({ userId: "u1", prompt: "x", orientation: "landscape", out: o, provider: "gateway" });
+  assert.match(r.source, /openai/); assert.ok(fs.statSync(o).size > 1000); assert.equal(S.state.gw.img, 1);
+  assert.deepEqual(await img.testImage("u1", "gateway"), { model: "gemini-2.5-flash-image" });
+  reg.saveProvider("voice", "u1", { provider: "gateway", name: "APIPROMAX", apiKey: "sk-gw-good", baseUrl: base, model: "gemini-tts" });
+  const a = await voice.synthesize({ userId: "u1", text: "Teste", language: "pt-BR", voice: "alloy", speed: 1, style: "neutra", out: path.join(tmp, "gw.mp3"), provider: "gateway" }); assert.ok(a.duration > 1);
+  reg.setModels("ai", "u1", "gateway", ["a", "b"]); assert.deepEqual(JSON.parse(reg.providerRows("ai", "u1").find((x) => x.provider === "gateway")!.options_json!).models, ["a", "b"]);
+});
 test("teardown", async () => { await S.close(); });

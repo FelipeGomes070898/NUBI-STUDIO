@@ -6,6 +6,7 @@ import { AppError, httpError, notConfigured } from "../errors";
 import { usage } from "../db";
 import { resolve, recordResult } from "./registry";
 import { probe } from "../storage";
+import { apiUrl } from "./url";
 
 const run = promisify(execFile);
 export const OPENAI_VOICES = ["alloy", "ash", "coral", "echo", "fable", "nova", "onyx", "sage", "shimmer"];
@@ -32,9 +33,9 @@ export async function synthesize(o: VoiceOpts): Promise<{ file: string; duration
     const model = p.model;
     const body: Record<string, unknown> = { model, voice: OPENAI_VOICES.includes(o.voice) ? o.voice : "alloy", input: o.text.slice(0, 4000), speed: Math.min(4, Math.max(0.25, o.speed)), response_format: "mp3" };
     if (model.includes("gpt-4o")) { body.instructions = `Narre em ${o.language} com estilo ${o.style}.`; delete body.speed; }
-    const ctx = { what: "Gerar narração", integration: "Voz: OpenAI TTS" };
+    const ctx = { what: "Gerar narração", integration: `Voz: ${p.label}` };
     let res: Response;
-    try { res = await fetch(`${p.baseUrl || "https://api.openai.com"}/v1/audio/speech`, { method: "POST", headers: { authorization: `Bearer ${p.apiKey}`, "content-type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(180_000) }); }
+    try { res = await fetch(apiUrl(p.baseUrl || "https://api.openai.com", "/audio/speech"), { method: "POST", headers: { authorization: `Bearer ${p.apiKey}`, "content-type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(180_000) }); }
     catch (e) { throw new AppError({ ...ctx, why: String(e), fix: "Verifique a rede e tente novamente.", retryable: true }); }
     if (!res.ok) { const e = await httpError(res, ctx); recordResult("voice", o.userId, p.id, false, e.view.why); usage(o.userId, o.channelId ?? null, "voice", p.id, model, 0, 0, false); throw e; }
     fs.writeFileSync(o.out, Buffer.from(await res.arrayBuffer()));
