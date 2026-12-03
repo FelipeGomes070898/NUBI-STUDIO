@@ -4,7 +4,8 @@ import { Flash, type Search } from '@/components/Flash';
 import { FORMATS, FORMAT_LABEL, PLATFORM_ICON, summarizePlatforms } from '@/lib/labels';
 import { listGroups } from '@/server/directory';
 import { getWorkspace } from '@/server/workspace';
-import { createGroupAction } from './actions';
+import { ConfirmButton } from '@/components/ConfirmButton';
+import { createGroupAction, deleteGroupAction } from './actions';
 
 export const dynamic = 'force-dynamic';
 
@@ -59,6 +60,10 @@ export default async function GroupsPage({ searchParams }: { searchParams: Searc
                   <span>{g.client ? `Cliente: ${g.client.name}` : 'Sem cliente'} · {accounts.length} conta(s)</span>
                   <Link href={`/groups/${g.id}`}>Gerenciar →</Link>
                 </footer>
+                <form action={deleteGroupAction} style={{ marginTop: 10 }}>
+                  <input type="hidden" name="entityId" value={g.id} />
+                  <ConfirmButton className="danger small" message={`Excluir o grupo "${g.name}"? As contas continuam cadastradas; os vídeos do Estúdio já criados ficam sem grupo.`}>Excluir grupo</ConfirmButton>
+                </form>
               </article>
             );
           })}

@@ -4,6 +4,7 @@ import { notFound } from 'next/navigation';
 import { Flash, type Search } from '@/components/Flash';
 import { FORMATS, FORMAT_LABEL, PLATFORMS, PLATFORM_ICON, PLATFORM_LABEL } from '@/lib/labels';
 import { getWorkspace } from '@/server/workspace';
+import { ConfirmButton } from '@/components/ConfirmButton';
 import { deleteGroupAction, saveGroupAction, saveMembersAction, setGroupCharacterAction } from '../actions';
 
 export const dynamic = 'force-dynamic';
@@ -100,7 +101,7 @@ export default async function GroupPage({ params, searchParams }: { params: Prom
 
       <form action={deleteGroupAction} style={{ marginTop: 22 }}>
         <input type="hidden" name="entityId" value={group.id} />
-        <button className="danger small">Excluir grupo</button> <small>As contas continuam cadastradas.</small>
+        <ConfirmButton className="danger small" message={`Excluir o grupo "${group.name}"? As contas continuam cadastradas; os vídeos do Estúdio já criados ficam sem grupo.`}>Excluir grupo</ConfirmButton> <small>As contas continuam cadastradas.</small>
       </form>
     </>
   );
