@@ -37,7 +37,7 @@ Hoje o app roda em **workspace único** (`ws_default`); o schema e todas as cons
 - Estimativa não é cobrança final. Tudo em USD; o mês dos limites é UTC.
 
 ## Segurança
-- Sessão por cookie HMAC (`AUTH_SECRET`), `HttpOnly`, `SameSite=Lax`; middleware barra tudo e cada server action revalida. Sem `ADMIN_PASSWORD`/`AUTH_SECRET` válidos, o login fica bloqueado (falha fechada). Limite de tentativas de login em memória (1 instância).
+- Sessão por cookie HMAC (`AUTH_SECRET`), `HttpOnly`, `SameSite=Lax`; middleware barra tudo e cada server action revalida. Usuários com e-mail + senha na tabela `User` (hash scrypt, nunca a senha); a sessão leva o id do usuário e `requireSession()` confere no banco que ele ainda existe. O primeiro usuário é criado em `/setup` com o código `ADMIN_PASSWORD` e só enquanto não existe nenhum usuário. Sem `AUTH_SECRET` válido, o login fica bloqueado (falha fechada). Limite de tentativas de login em memória (1 instância).
 - Chaves: AES-256-GCM com `ENCRYPTION_KEY`; só os 4 últimos caracteres aparecem na UI; mensagens de erro do provedor são truncadas e a chave só trafega no header `Authorization`; redirects do provedor são recusados.
 - URL do gateway: https obrigatório (http só em localhost), sem credenciais embutidas. O servidor faz requisições a essa URL, então só o administrador deve ter acesso ao painel.
 - Saídas geradas são servidas só para sessão válida e apenas com tipos seguros (png/jpeg/webp/mp3/wav).

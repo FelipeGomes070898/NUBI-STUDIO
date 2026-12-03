@@ -1,12 +1,14 @@
 import { prisma } from '@social-manager/db';
 import { Flash, type Search } from '@/components/Flash';
 import { fmtDate } from '@/lib/labels';
+import { PasswordInput } from '@/components/PasswordInput';
 import { ADAPTER_SUPPORT } from '@/server/ai/adapters';
+import { keyUrlFor, PRESETS } from '@/server/ai/presets';
 import { parsePricing } from '@/server/ai/pricing';
 import { TASK_LABEL, TASK_MODALITY } from '@/server/ai/types';
 import { getWorkspace } from '@/server/workspace';
 import {
-  activateModelAction, createProviderAction, deleteProviderAction, primaryProviderAction, rotateKeyAction, saveModelAction, savePreferenceAction, syncModelsAction, testProviderAction, toggleProviderAction,
+  activateModelAction, createPresetAction, createProviderAction, deleteProviderAction, primaryProviderAction, rotateKeyAction, saveModelAction, savePreferenceAction, syncModelsAction, testProviderAction, toggleProviderAction,
 } from './actions';
 
 export const dynamic = 'force-dynamic';
@@ -52,7 +54,7 @@ export default async function AIPage({ searchParams }: { searchParams: Search })
             <div className="row" style={{ alignItems: 'center' }}>
               <div>
                 <h3>{p.name} {p.isPrimary && <span className="badge ok">principal</span>} <span className="badge">{p.kind === 'UNIFIED' ? 'gateway unificado' : 'individual'}</span> {!p.isActive && <span className="badge off">desativado</span>}</h3>
-                <div className="dim" style={{ fontSize: 12, marginTop: 6 }}>{p.baseUrl} · chave {p.secretHint} · {p._count.models} modelos no catálogo · executa: {sup}</div>
+                <div className="dim" style={{ fontSize: 12, marginTop: 6 }}>{p.baseUrl} · chave {p.secretHint} · {p._count.models} modelos no catálogo · executa: {sup}{keyUrlFor(p.baseUrl) && <> · <a className="keyLink" style={{ marginTop: 0 }} href={keyUrlFor(p.baseUrl)!} target="_blank" rel="noopener noreferrer">abrir página das chaves ↗</a></>}</div>
                 <div style={{ fontSize: 12, marginTop: 6 }}>
                   {p.lastTestedAt ? (
                     <span className={`badge ${p.lastTestOk ? 'ok' : 'err'}`}>{p.lastTestOk ? 'conexão OK' : 'falhou'} · {fmtDate(p.lastTestedAt)}</span>
@@ -73,7 +75,7 @@ export default async function AIPage({ searchParams }: { searchParams: Search })
               <summary>Trocar chave / excluir</summary>
               <form action={rotateKeyAction} className="row">
                 <input type="hidden" name="entityId" value={p.id} />
-                <label>Nova chave de API<input type="password" name="apiKey" autoComplete="off" required minLength={8} /></label>
+                <label>Nova chave de API<PasswordInput name="apiKey" autoComplete="off" required minLength={8} /></label>
                 <button className="secondary small">Substituir chave</button>
               </form>
               <form action={deleteProviderAction} style={{ marginTop: 10 }}><input type="hidden" name="entityId" value={p.id} /><button className="danger small">Excluir provedor</button> <small>Só é possível se não houver histórico de gerações.</small></form>
@@ -82,9 +84,32 @@ export default async function AIPage({ searchParams }: { searchParams: Search })
         );
       })}
 
+      <div className="section"><div><h2>Conectar uma IA</h2><p>Escolha o provedor, abra a página oficial para criar a chave de API, cole a chave aqui e pronto: o sistema testa, importa os modelos e você marca quais usar.</p></div></div>
+      <div className="presetGrid">
+        {PRESETS.map((pr) => {
+          const have = providers.find((p) => p.name === pr.name);
+          return (
+            <div className="card preset" key={pr.id}>
+              <h3>{pr.name}</h3>
+              <p style={{ margin: '4px 0 8px', fontSize: 12 }}>{pr.does.map((x) => MOD_LABEL[x]).join(' · ')}. {pr.note}</p>
+              {have ? (
+                <span className={`badge ${have.isActive ? 'ok' : 'off'}`}>{have.isActive ? 'conectado' : 'conectado, desativado'}</span>
+              ) : (
+                <form action={createPresetAction} className="stack">
+                  <input type="hidden" name="preset" value={pr.id} />
+                  <a className="keyLink" style={{ marginTop: 0 }} href={pr.keyUrl} target="_blank" rel="noopener noreferrer">1. Criar minha chave de API ↗</a>
+                  <label>2. Cole a chave aqui<PasswordInput name="apiKey" autoComplete="off" required minLength={8} /></label>
+                  <button>Conectar {pr.name.split(' ')[0]}</button>
+                </form>
+              )}
+            </div>
+          );
+        })}
+      </div>
+
       <form action={createProviderAction} className="card" style={{ marginTop: 14 }}>
-        <h3>Adicionar provedor</h3>
-        <p style={{ margin: '4px 0 0', fontSize: 12 }}>Para <strong>vídeo (Veo)</strong> cadastre também um provedor do tipo <em>Google Gemini</em> com a chave do Google AI Studio. Para o resto, qualquer API no formato OpenAI (<code>/models</code>, <code>/chat/completions</code>, <code>/images/generations</code>, <code>/audio/speech</code>): gateways unificados, OpenRouter, OpenAI etc. Use a URL base exatamente como a documentação do provedor indica (geralmente termina em <code>/v1</code>).</p>
+        <h3>Adicionar outro provedor (gateway, OpenRouter…)</h3>
+        <p style={{ margin: '4px 0 0', fontSize: 12 }}>Use este formulário só para outros serviços (Claude, Veo 3, Grok e ChatGPT já estão acima). Aceita qualquer API no formato OpenAI (<code>/models</code>, <code>/chat/completions</code>, <code>/images/generations</code>, <code>/audio/speech</code>): gateways unificados, OpenRouter etc. Use a URL base exatamente como a documentação do provedor indica (geralmente termina em <code>/v1</code>).</p>
         <div className="row" style={{ marginTop: 12 }}>
           <label>Nome<input name="name" required maxLength={60} placeholder="ex.: Meu gateway" /></label>
           <label>Tipo<select name="kind" defaultValue="UNIFIED"><option value="UNIFIED">Gateway unificado</option><option value="DIRECT">Provedor individual</option></select></label>
@@ -92,10 +117,11 @@ export default async function AIPage({ searchParams }: { searchParams: Search })
             <select name="adapter" defaultValue="OPENAI_COMPATIBLE">
               <option value="OPENAI_COMPATIBLE">Padrão OpenAI (gateway, OpenAI, OpenRouter…): texto, imagem, áudio</option>
               <option value="GOOGLE_GEMINI">Google Gemini / Veo: texto e VÍDEO</option>
+              <option value="ANTHROPIC">Anthropic (Claude): texto</option>
             </select>
           </label>
           <label>URL base (no Google, pode deixar vazio)<input name="baseUrl" type="url" placeholder="https://api.exemplo.com/v1" /></label>
-          <label>Chave de API<input name="apiKey" type="password" autoComplete="off" required minLength={8} /></label>
+          <label>Chave de API<PasswordInput name="apiKey" autoComplete="off" required minLength={8} /></label>
           <button>Cadastrar</button>
         </div>
       </form>

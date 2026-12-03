@@ -1,4 +1,5 @@
 import { NavLink } from '@/components/NavLink';
+import { requireSession } from '@/lib/auth';
 import { logout } from '../login/actions';
 
 const NAV: Array<[string, string, string]> = [
@@ -13,10 +14,12 @@ const NAV: Array<[string, string, string]> = [
   ['/publications', '➤', 'Publicações'],
   ['/goals', '✓', 'Metas da semana'],
   ['/billing', '$', 'Custos e consumo'],
+  ['/users', '☻', 'Usuários'],
 ];
 const SOON = ['Biblioteca de mídia', 'Calendário', 'Analytics'];
 
-export default function AppLayout({ children }: { children: React.ReactNode }) {
+export default async function AppLayout({ children }: { children: React.ReactNode }) {
+  const me = await requireSession();
   return (
     <div className="layout">
       <aside>
@@ -32,6 +35,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
           <div className="nav disabled" key={s}>{s}</div>
         ))}
         <form action={logout} className="profile">
+          <div className="dim" style={{ fontSize: 12, padding: '0 10px 4px', wordBreak: 'break-all' }}>{me.email}</div>
           <button className="linkBtn">Sair</button>
         </form>
       </aside>

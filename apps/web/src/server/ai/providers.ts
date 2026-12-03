@@ -2,6 +2,7 @@ import { prisma, Prisma, type AIAdapterType, type AIModality, type AIProviderKin
 import { decryptSecret, encryptSecret, secretHint } from '../crypto';
 import { UserError } from '../errors';
 import { createAdapter } from './adapters';
+import { defaultBaseUrl } from './presets';
 import { parsePricing } from './pricing';
 import { TASK_MODALITY, type ModelPricing } from './types';
 
@@ -32,7 +33,7 @@ export async function createProvider(input: {
   if (!name) throw new UserError('Informe um nome para o provedor.');
   if (input.apiKey.trim().length < 8) throw new UserError('Chave de API inválida.');
   const adapter = input.adapter ?? 'OPENAI_COMPATIBLE';
-  const baseUrl = normalizeBaseUrl(input.baseUrl.trim() || (adapter === 'GOOGLE_GEMINI' ? 'https://generativelanguage.googleapis.com' : ''));
+  const baseUrl = normalizeBaseUrl(input.baseUrl.trim() || defaultBaseUrl(adapter));
   const apiKey = input.apiKey.trim();
 
   return prisma.$transaction(async (tx) => {

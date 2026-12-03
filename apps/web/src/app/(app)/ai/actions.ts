@@ -5,7 +5,8 @@ import { bool, oneOf, str } from '@/lib/form';
 import {
   createProvider, deleteProvider, rotateProviderKey, saveTaskPreference, setPrimaryProvider, setProviderActive, syncProviderModels, testProvider, updateModel,
 } from '@/server/ai/providers';
-import { UserError } from '@/server/errors';
+import { PRESETS } from '@/server/ai/presets';
+import { UserError, userMessage } from '@/server/errors';
 import type { ModelPricing } from '@/server/ai/types';
 
 const MODALITIES: AIModality[] = ['TEXT', 'IMAGE', 'VIDEO', 'AUDIO'];
@@ -13,8 +14,23 @@ const TASKS: AITask[] = ['SCRIPT', 'SCRIPT_REVISION', 'CAPTION', 'IMAGE', 'VIDEO
 
 export async function createProviderAction(fd: FormData) {
   await run('/ai', async (ws) => {
-    await createProvider({ workspaceId: ws, name: str(fd, 'name'), kind: oneOf(fd, 'kind', ['UNIFIED', 'DIRECT'] as const, 'Tipo'), adapter: oneOf(fd, 'adapter', ['OPENAI_COMPATIBLE', 'GOOGLE_GEMINI'] as const, 'Protocolo'), baseUrl: str(fd, 'baseUrl'), apiKey: str(fd, 'apiKey') });
+    await createProvider({ workspaceId: ws, name: str(fd, 'name'), kind: oneOf(fd, 'kind', ['UNIFIED', 'DIRECT'] as const, 'Tipo'), adapter: oneOf(fd, 'adapter', ['OPENAI_COMPATIBLE', 'GOOGLE_GEMINI', 'ANTHROPIC'] as const, 'Protocolo'), baseUrl: str(fd, 'baseUrl'), apiKey: str(fd, 'apiKey') });
     return 'Provedor cadastrado. Teste a conexão e sincronize os modelos.';
+  });
+}
+
+/** Cadastro rápido (Claude, Veo 3, Grok, ChatGPT): só pede a chave, já testa e importa os modelos. */
+export async function createPresetAction(fd: FormData) {
+  await run('/ai', async (ws) => {
+    const preset = PRESETS.find((p) => p.id === str(fd, 'preset'));
+    if (!preset) throw new UserError('Provedor desconhecido.');
+    const { id } = await createProvider({ workspaceId: ws, name: preset.name, kind: 'DIRECT', adapter: preset.adapter, baseUrl: preset.baseUrl, apiKey: str(fd, 'apiKey') });
+    try {
+      const r = await syncProviderModels(ws, id);
+      return `${preset.name} conectado: ${r.total} modelos importados. Agora ative (marque) os modelos que quer usar em "4. Catálogo" e escolha-os em "2. Modelo por tarefa".`;
+    } catch (e) {
+      return `${preset.name} cadastrado, mas não consegui importar os modelos agora (${userMessage(e)}). Use "Testar conexão" e "Sincronizar modelos".`;
+    }
   });
 }
 

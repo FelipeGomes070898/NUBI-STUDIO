@@ -1,24 +1,37 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
+import { prisma } from '@social-manager/db';
 import { cookies, headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { SESSION_COOKIE, SESSION_TTL_S, signSession, verifySession } from './session';
 
-/** Defesa em profundidade: o middleware já barra, mas toda server action revalida a sessão. */
-export async function requireSession() {
+/**
+ * Defesa em profundidade: o middleware já barra, mas toda server action revalida a sessão e confere no banco
+ * se o usuário ainda existe (remover um usuário derruba a sessão dele na hora).
+ */
+export async function requireSession(): Promise<{ id: string; email: string }> {
   const token = (await cookies()).get(SESSION_COOKIE)?.value;
-  if (!(await verifySession(process.env.AUTH_SECRET, token))) redirect('/login');
+  const uid = await verifySession(process.env.AUTH_SECRET, token);
+  const user = uid ? await prisma.user.findUnique({ where: { id: uid }, select: { id: true, email: true } }) : null;
+  if (!user) redirect('/login');
+  return user;
 }
 
 const sha = (s: string) => createHash('sha256').update(s).digest();
 
-export function passwordMatches(input: string): boolean {
+/**
+ * Código de ativação do primeiro acesso: é o valor da variável ADMIN_PASSWORD. Serve SÓ para criar o primeiro
+ * usuário (tela /setup); depois que existe um usuário, ele não dá mais acesso a nada.
+ */
+export function setupCodeMatches(input: string): boolean {
   const expected = process.env.ADMIN_PASSWORD;
   if (!expected) return false;
   return timingSafeEqual(sha(input), sha(expected));
 }
 
+export const setupCodeConfigured = () => !!process.env.ADMIN_PASSWORD;
+
 export function authConfigured(): boolean {
-  return !!process.env.ADMIN_PASSWORD && (process.env.AUTH_SECRET?.length ?? 0) >= 16;
+  return (process.env.AUTH_SECRET?.length ?? 0) >= 16;
 }
 
 // Limitador simples em memória (por IP). Suficiente para 1 instância; use Redis ao escalar.
@@ -26,26 +39,27 @@ const attempts = new Map<string, { n: number; resetAt: number }>();
 const MAX_ATTEMPTS = 8;
 const WINDOW_MS = 15 * 60 * 1000;
 
-export async function loginRateLimited(): Promise<boolean> {
+async function clientIp() {
   const h = await headers();
-  const ip = h.get('x-forwarded-for')?.split(',')[0]?.trim() || 'local';
-  const now = Date.now();
-  const cur = attempts.get(ip);
-  if (!cur || cur.resetAt < now) return false;
+  return h.get('x-forwarded-for')?.split(',')[0]?.trim() || 'local';
+}
+
+export async function loginRateLimited(): Promise<boolean> {
+  const cur = attempts.get(await clientIp());
+  if (!cur || cur.resetAt < Date.now()) return false;
   return cur.n >= MAX_ATTEMPTS;
 }
 
 export async function recordLoginFailure() {
-  const h = await headers();
-  const ip = h.get('x-forwarded-for')?.split(',')[0]?.trim() || 'local';
+  const ip = await clientIp();
   const now = Date.now();
   const cur = attempts.get(ip);
   if (!cur || cur.resetAt < now) attempts.set(ip, { n: 1, resetAt: now + WINDOW_MS });
   else cur.n++;
 }
 
-export async function startSession() {
-  const token = await signSession(process.env.AUTH_SECRET!);
+export async function startSession(userId: string) {
+  const token = await signSession(process.env.AUTH_SECRET!, userId);
   (await cookies()).set(SESSION_COOKIE, token, {
     httpOnly: true,
     sameSite: 'lax',

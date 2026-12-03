@@ -42,7 +42,7 @@ cp .env.example apps/web/.env.local
 ```
 
 Preencha em `apps/web/.env.local`:
-- `ADMIN_PASSWORD` — senha do painel
+- `ADMIN_PASSWORD` — **código de ativação** do primeiro acesso: com o banco sem usuários, `/setup` pede esse código para criar o primeiro usuário (e-mail + senha). Depois disso ele não dá mais acesso a nada; novos usuários são cadastrados em *Usuários*
 - `AUTH_SECRET` — `openssl rand -base64 32`
 - `ENCRYPTION_KEY` — `openssl rand -base64 32` (**guarde**: sem ela as chaves de API cadastradas ficam ilegíveis)
 - `DATABASE_URL` — já aponta para o `docker-compose.yml`
@@ -121,7 +121,7 @@ O Instagram é conectado **pelo Facebook**: só funciona com conta **Profissiona
 ## Estúdio de vídeos
 **Configuração (Central de IA):**
 1. Provedor **Google Gemini / Veo** (chave do Google AI Studio, com faturamento habilitado para Veo): sincronize os modelos, ative o Veo e informe o **preço por segundo** (sem preço o sistema não gera, para não gastar sem controle).
-2. Um provedor OpenAI-compatível (gateway) com modelo de **texto** (ex.: Claude) e de **imagem** (ex.: gpt-image) ativos e com preço. Em *Modelo por tarefa* escolha: *Criar roteiro* e *Legendas e descrições* → texto; *Gerar imagens* → imagem; *Gerar vídeos* → Veo.
+2. Em *Central de IA → Conectar uma IA*: **Claude** (texto), **Google Gemini / Veo 3** (vídeo), **Grok** (texto e imagem) e **ChatGPT** (texto, imagem e áudio) conectam só com a chave (cada cartão traz o link oficial para criá-la), ou qualquer gateway OpenAI-compatível. Marque (ative) os modelos que quer usar e informe o preço de cada um. Em *Modelo por tarefa* escolha: *Criar roteiro* e *Legendas e descrições* → texto; *Gerar imagens* → imagem; *Gerar vídeos* → Veo.
 3. Vercel Blob (guarda clipes, vídeo final e thumbnail) e o agendador (`CRON_SECRET` + secrets do GitHub), como na publicação.
 
 **Uso:** *Personagens* → criar (descrição fixa + até 3 imagens) → na página do **grupo**, escolher o *Personagem fixo* → *Estúdio de vídeos* → escrever a ideia, escolher o grupo (o personagem do grupo entra sozinho; dá para trocar ou tirar), a duração e o formato → o custo máximo é mostrado e o saldo é conferido antes de começar. A tela acompanha sozinha; o agendador também avança em segundo plano.

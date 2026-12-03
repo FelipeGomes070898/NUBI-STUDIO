@@ -57,6 +57,8 @@ enum AIAdapterType {
   OPENAI_COMPATIBLE
   /// API do Google (Gemini/Veo): texto e vídeo assíncrono.
   GOOGLE_GEMINI
+  /// API da Anthropic (Claude): texto.
+  ANTHROPIC
 }
 
 enum VideoProjectStatus {
@@ -572,4 +574,14 @@ model VideoScene {
   project VideoProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
 
   @@unique([projectId, index])
+}
+
+/// Pessoas que entram no painel (e-mail + senha). A senha é guardada só como hash (scrypt, ver server/passwords.ts).
+model User {
+  id           String    @id @default(cuid())
+  /// Sempre em minúsculas.
+  email        String    @unique
+  passwordHash String
+  createdAt    DateTime  @default(now())
+  lastLoginAt  DateTime?
 }
