@@ -62,7 +62,9 @@ async function resolveNasa(c: StockCandidate, d: StockDeps): Promise<string | nu
   const url = c.kind === 'video'
     ? pick(/~medium\.mp4$/i) ?? pick(/~mobile\.mp4$/i) ?? pick(/~orig\.mp4$/i) ?? pick(/\.mp4$/i)
     : pick(/~large\.jpg$/i) ?? pick(/~medium\.jpg$/i) ?? pick(/~orig\.jpg$/i) ?? pick(/\.jpe?g$/i);
-  return url ? url.replace(/^http:\/\//i, 'https://') : null;
+  if (!url) return null;
+  // A NASA lista http://; em produção sobe para https. Hosts de teste (extraHosts) ficam como estão.
+  return d.extraHosts?.includes(new URL(url).host) ? url : url.replace(/^http:\/\//i, 'https://');
 }
 
 // ── Wikimedia Commons ─────────────────────────────────────
