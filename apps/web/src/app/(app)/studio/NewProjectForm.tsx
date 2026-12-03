@@ -1,6 +1,7 @@
 'use client';
 import { useActionState, useMemo, useState } from 'react';
 import { allowedClipSeconds, MAX_PROMPT_CHARS, parseScript, planDurations, planScript } from '@/server/studio/prompts';
+import Link from 'next/link';
 import { createProjectAction, type StudioState } from './actions';
 
 export interface FormGroup { id: string; name: string; format: string; characterId: string | null }
@@ -8,8 +9,8 @@ export interface FormCharacter { id: string; name: string }
 
 const PRESETS = [10, 20, 30, 45, 60];
 
-export function NewProjectForm({ groups, characters, video, clipSeconds, maxSeconds }: {
-  groups: FormGroup[]; characters: FormCharacter[]; video: { model: string; perSecond: number } | null; clipSeconds: number[]; maxSeconds: number;
+export function NewProjectForm({ groups, characters, video, readiness, clipSeconds, maxSeconds }: {
+  groups: FormGroup[]; characters: FormCharacter[]; video: { model: string; perSecond: number } | null; readiness: Array<{ task: string; label: string; ok: boolean; model?: string }>; clipSeconds: number[]; maxSeconds: number;
 }) {
   const [state, action, pending] = useActionState<StudioState, FormData>(createProjectAction, {});
   const [prompt, setPrompt] = useState('');
@@ -31,11 +32,21 @@ export function NewProjectForm({ groups, characters, video, clipSeconds, maxSeco
   const durations = useMemo(() => (!valid ? [] : script ? script.durations : planDurations(n, allowed)), [n, valid, script, allowed]);
   const total = durations.reduce((a, b) => a + b, 0);
   const cost = video ? total * video.perSecond : null;
+  const missing = readiness.filter((r) => !r.ok);
   const effectiveAspect = aspect || (group?.format === 'HORIZONTAL_16_9' ? '16:9' : '9:16');
 
   return (
     <form action={action} className="stack">
-      {state.error && <div className="flash flashErr" role="alert">{state.error}</div>}
+      {missing.length > 0 && (
+        <div className="flash flashErr" role="alert">
+          <strong>Falta ativar uma IA para gerar vídeos.</strong> Ainda não há modelo ativo para: {missing.map((m) => m.label).join(', ')}.
+          {' '}Em <Link href="/ai">Central de IA</Link> conecte um provedor (Claude, Google Gemini/Veo, Grok ou ChatGPT) com a chave de API, clique em sincronizar, <strong>marque os modelos</strong> que quer usar (texto/roteiro, imagem e vídeo) e informe o preço de cada um.
+          <ul style={{ margin: '6px 0 0', paddingLeft: 18 }}>
+            {readiness.map((r) => <li key={r.task}>{r.ok ? '✓' : '✗'} {r.label}{r.ok ? <span className="dim"> — {r.model}</span> : ' — sem modelo ativo'}</li>)}
+          </ul>
+        </div>
+      )}
+      {state.error && missing.length === 0 && <div className="flash flashErr" role="alert">{state.error}</div>}
       <label>Ideia do vídeo ou roteiro pronto (o prompt)
         <textarea name="prompt" required minLength={5} maxLength={MAX_PROMPT_CHARS} value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder={'Ex.: O Luciano encontra um foguete abandonado no quintal e decola até a Lua, desviando de asteroides.\n\nOu cole um roteiro pronto, com "CENA 01 — …", "Duração: 10 segundos." em cada cena: o sistema usa as suas cenas, falas e durações.'} style={{ minHeight: 160 }} />
         <small className="dim">{prompt.length.toLocaleString('pt-BR')} / {MAX_PROMPT_CHARS.toLocaleString('pt-BR')} caracteres</small>
@@ -91,7 +102,7 @@ export function NewProjectForm({ groups, characters, video, clipSeconds, maxSeco
         )}
       </div>
 
-      <div><button disabled={pending || !valid}>{pending ? 'Criando…' : 'Gerar vídeo'}</button> <small>O saldo é verificado antes de começar; o gasto só acontece cena a cena.</small></div>
+      <div><button disabled={pending || !valid || missing.length > 0}>{pending ? 'Criando…' : 'Gerar vídeo'}</button> <small>O saldo é verificado antes de começar; o gasto só acontece cena a cena.</small></div>
     </form>
   );
 }

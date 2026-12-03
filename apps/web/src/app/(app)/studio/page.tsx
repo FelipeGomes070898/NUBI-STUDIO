@@ -4,7 +4,7 @@ import { Flash, type Search } from '@/components/Flash';
 import { LocalTime } from '@/components/LocalTime';
 import { FORMAT_LABEL } from '@/lib/labels';
 import { allowedClipSeconds, maxStudioSeconds } from '@/server/studio/prompts';
-import { listProjects, previewVideoPrice } from '@/server/studio/pipeline';
+import { listProjects, previewVideoPrice, studioReadiness } from '@/server/studio/pipeline';
 import { getWorkspace } from '@/server/workspace';
 import { NewProjectForm } from './NewProjectForm';
 import { STATUS } from './status';
@@ -15,11 +15,12 @@ export const maxDuration = 300; // o início do projeto roda depois da resposta
 export default async function StudioPage({ searchParams }: { searchParams: Search }) {
   const q = await searchParams;
   const ws = await getWorkspace();
-  const [projects, groups, characters, video] = await Promise.all([
+  const [projects, groups, characters, video, readiness] = await Promise.all([
     listProjects(ws.id),
     prisma.accountGroup.findMany({ where: { workspaceId: ws.id, isActive: true }, orderBy: { name: 'asc' }, select: { id: true, name: true, defaultFormat: true, characterId: true } }),
     prisma.character.findMany({ where: { workspaceId: ws.id }, orderBy: { name: 'asc' }, select: { id: true, name: true } }),
     previewVideoPrice(ws.id),
+    studioReadiness(ws.id),
   ]);
 
   return (
@@ -39,6 +40,7 @@ export default async function StudioPage({ searchParams }: { searchParams: Searc
             groups={groups.map((g) => ({ id: g.id, name: g.name, format: g.defaultFormat, characterId: g.characterId }))}
             characters={characters}
             video={video}
+            readiness={readiness}
             clipSeconds={allowedClipSeconds()}
             maxSeconds={maxStudioSeconds()}
           />

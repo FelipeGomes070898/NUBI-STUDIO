@@ -257,6 +257,14 @@ d('estúdio de vídeos (ponta a ponta)', () => {
     expect(submits).toHaveLength(0);
   });
 
+  it('studioReadiness mostra, antes de gerar, qual etapa está sem modelo ativo', async () => {
+    expect((await studio.studioReadiness(ws)).every((r) => r.ok)).toBe(true);
+    const veo = await db.prisma.aIModel.findFirstOrThrow({ where: { providerModelId: 'veo-3.0-generate-001' } });
+    await db.prisma.aIModel.update({ where: { id: veo.id }, data: { isActive: false } });
+    const r = await studio.studioReadiness(ws);
+    expect(r.filter((x) => !x.ok).map((x) => x.task)).toEqual(['VIDEO']);
+  });
+
   it('a IA devolve o roteiro quebrado: tenta mais uma vez; se continuar quebrado, falha com mensagem clara e nada de vídeo é cobrado', async () => {
     planReply = (n, attempt) => (attempt === 1 ? 'Claro! Aqui vai o roteiro sem JSON.' : JSON.stringify({ scenes: Array.from({ length: n }, () => ({ visual: 'the boy runs through the park' })) }));
     const a = await create();

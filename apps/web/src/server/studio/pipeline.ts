@@ -60,6 +60,22 @@ async function routeEstimate(workspaceId: string, task: Parameters<typeof planRo
   }
 }
 
+export interface Readiness { task: 'SCRIPT' | 'CAPTION' | 'IMAGE' | 'VIDEO'; label: string; ok: boolean; model?: string; problem?: string }
+
+/** Confere, ANTES de o usuário clicar em Gerar, se existe modelo ativo para cada etapa do Estúdio. */
+export async function studioReadiness(workspaceId: string): Promise<Readiness[]> {
+  const tasks = ['SCRIPT', 'CAPTION', 'IMAGE', 'VIDEO'] as const;
+  return Promise.all(tasks.map(async (task): Promise<Readiness> => {
+    try {
+      const r = await routeEstimate(workspaceId, task, { prompt: 'x', params: task === 'VIDEO' ? { durationSec: 1 } : task === 'IMAGE' ? { imageCount: 1 } : { maxOutputTokens: 500 } });
+      return { task, label: TASK_LABEL[task], ok: true, model: r.model };
+    } catch (e) {
+      if (e instanceof UserError) return { task, label: TASK_LABEL[task], ok: false, problem: 'nenhum modelo ativo' };
+      throw e;
+    }
+  }));
+}
+
 /** Custo máximo do vídeo inteiro (roteiro + textos + thumbnail + clipes) e checagem de saldo ANTES de gastar qualquer coisa. */
 export async function estimateProject(workspaceId: string, o: { idea: string; durations: number[]; scriptMode?: boolean }) {
   const totalSeconds = o.durations.reduce((a, b) => a + b, 0);
