@@ -249,7 +249,7 @@ d('estúdio de vídeos (ponta a ponta)', () => {
 
   it('sem preço no modelo de vídeo bloqueia antes de qualquer chamada; sem modelo de vídeo também', async () => {
     const veo = await db.prisma.aIModel.findFirstOrThrow({ where: { providerModelId: 'veo-3.0-generate-001' } });
-    await db.prisma.aIModel.update({ where: { id: veo.id }, data: { pricing: db.Prisma.DbNull } });
+    await db.prisma.aIModel.update({ where: { id: veo.id }, data: { pricing: db.Prisma.DbNull, pricingSource: 'CLEARED' } });
     await expect(create()).rejects.toThrow(/Veo 3.*não tem preço cadastrado/);
     await db.prisma.aIModel.update({ where: { id: veo.id }, data: { isActive: false } });
     await expect(create()).rejects.toThrow(/Estúdio:.*VIDEO/);

@@ -64,4 +64,18 @@ d('configuração recomendada dos modelos (Postgres real)', () => {
     expect(await model(id, 'veo-3.0-generate-001')).toMatchObject({ pricing: { perSecond: 0.9 }, pricingSource: 'MANUAL' });
     await expect(prov.applyRecommendedDefaults(ws, 'nao-existe')).rejects.toThrow(/não encontrado/);
   });
+
+  it('custo pré-configurado: modelo conhecido sem preço ganha o de referência sozinho; preço apagado de propósito e modelo desconhecido ficam sem', async () => {
+    const { id } = await prov.createProvider({ workspaceId: ws, name: 'Google', kind: 'DIRECT', adapter: 'GOOGLE_GEMINI', baseUrl: base, apiKey: 'AIza-defaults-1' });
+    await prov.syncProviderModels(ws, id);
+    const lite = await model(id, 'gemini-3.1-flash-lite-preview');
+    const veo = await model(id, 'veo-3.0-generate-001');
+    await db.prisma.aIModel.update({ where: { id: lite.id }, data: { pricing: db.Prisma.DbNull, pricingSource: null } }); // importado antes, sem preço
+    await prov.updateModel(ws, veo.id, { pricing: null }); // o usuário apagou de propósito
+    expect(await prov.ensureReferencePrices(ws)).toBe(1);
+    expect(await model(id, 'gemini-3.1-flash-lite-preview')).toMatchObject({ pricing: { inputPerMTok: 0.1 }, pricingSource: 'PRESET' });
+    expect(await model(id, 'veo-3.0-generate-001')).toMatchObject({ pricing: null, pricingSource: 'CLEARED' });
+    expect(await model(id, 'gemma-3')).toMatchObject({ pricing: null });
+    expect(await prov.ensureReferencePrices(ws)).toBe(0); // idempotente
+  });
 });

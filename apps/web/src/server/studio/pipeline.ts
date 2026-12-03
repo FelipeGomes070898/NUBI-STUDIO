@@ -2,6 +2,7 @@ import Decimal from 'decimal.js';
 import { prisma, type VideoProject, type VideoProjectStatus, type VideoScene } from '@social-manager/db';
 import { isSupported } from '../ai/adapters';
 import { pollVideoJob, runAIJob } from '../ai/jobs';
+import { ensureReferencePrices } from '../ai/providers';
 import { estimateCost, parsePricing } from '../ai/pricing';
 import { planRoute, RoutingError } from '../ai/routing';
 import { TASK_LABEL } from '../ai/types';
@@ -46,6 +47,7 @@ const scriptTokens = (clips: number) => Math.min(16_000, Math.max(2000, clips * 
 // ── Estimativa e criação ──────────────────────────────────
 
 async function routeEstimate(workspaceId: string, task: Parameters<typeof planRoute>[0]['task'], request: Parameters<typeof planRoute>[0]['request']) {
+  await ensureReferencePrices(workspaceId);
   const [providers, models, pref] = await Promise.all([
     prisma.aIProvider.findMany({ where: { workspaceId } }),
     prisma.aIModel.findMany({ where: { provider: { workspaceId } } }),

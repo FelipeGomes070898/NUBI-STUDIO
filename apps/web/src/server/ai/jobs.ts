@@ -5,6 +5,7 @@ import { dec, lockWallet, postLedger, readSpend } from '../billing/wallet';
 import { decryptSecret } from '../crypto';
 import { UserError } from '../errors';
 import { storeOutput } from '../outputs';
+import { ensureReferencePrices } from './providers';
 import { createAdapter, isSupported } from './adapters';
 import { computeTextCost, maxOutputTokens, parsePricing, usd } from './pricing';
 import { planRoute, RoutingError, type RouteEntry } from './routing';
@@ -50,6 +51,7 @@ export async function submitAIJob(input: SubmitInput): Promise<string> {
   if (TASK_MODALITY[task] === 'IMAGE') params.imageCount = 1;
 
   await reapStaleJobs(workspaceId);
+  await ensureReferencePrices(workspaceId);
 
   const [providers, models, pref] = await Promise.all([
     prisma.aIProvider.findMany({ where: { workspaceId } }),

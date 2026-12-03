@@ -137,6 +137,26 @@ export async function syncProviderModels(workspaceId: string, providerId: string
 }
 
 /**
+ * Custo pré-configurado: modelo conhecido que ainda está sem preço recebe o preço de referência sozinho
+ * (assim ninguém precisa digitar preço para o Estúdio funcionar). Quem LIMPOU o preço de propósito
+ * (pricingSource 'CLEARED') e os modelos desconhecidos continuam sem preço e bloqueados.
+ */
+export async function ensureReferencePrices(workspaceId: string): Promise<number> {
+  const missing = await prisma.aIModel.findMany({
+    where: { provider: { workspaceId }, pricing: { equals: Prisma.DbNull }, OR: [{ pricingSource: null }, { pricingSource: { not: 'CLEARED' } }] },
+    include: { provider: { select: { adapter: true } } },
+  });
+  let n = 0;
+  for (const m of missing) {
+    const rec = defaultFor(m.provider.adapter, m.providerModelId);
+    if (!rec) continue;
+    await prisma.aIModel.update({ where: { id: m.id }, data: { pricing: rec.pricing as Prisma.InputJsonValue, pricingSource: 'PRESET' } });
+    n++;
+  }
+  return n;
+}
+
+/**
  * Aplica a configuração recomendada aos modelos conhecidos deste provedor: modalidade certa, ativa os que são boa
  * escolha padrão e põe o preço de referência onde ainda não há preço. Nunca desativa nem apaga preço informado por você.
  */
@@ -201,7 +221,7 @@ export async function updateModel(
     data: {
       ...(patch.isActive !== undefined ? { isActive: patch.isActive } : {}),
       ...(patch.modalities ? { modalities: patch.modalities } : {}),
-      ...(pricing !== undefined ? { pricing: pricing === null ? Prisma.DbNull : (pricing as Prisma.InputJsonValue), pricingSource: pricing === null ? null : 'MANUAL' } : {}),
+      ...(pricing !== undefined ? { pricing: pricing === null ? Prisma.DbNull : (pricing as Prisma.InputJsonValue), pricingSource: pricing === null ? 'CLEARED' : 'MANUAL' } : {}),
     },
   });
 }

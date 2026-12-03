@@ -6,6 +6,7 @@ import { ADAPTER_SUPPORT } from '@/server/ai/adapters';
 import { keyUrlFor, PRESETS } from '@/server/ai/presets';
 import { parsePricing } from '@/server/ai/pricing';
 import { TASK_LABEL, TASK_MODALITY } from '@/server/ai/types';
+import { ensureReferencePrices } from '@/server/ai/providers';
 import { getWorkspace } from '@/server/workspace';
 import {
   activateModelAction, applyDefaultsAction, createPresetAction, createProviderAction, deleteProviderAction, primaryProviderAction, rotateKeyAction, saveModelAction, savePreferenceAction, syncModelsAction, testProviderAction, toggleProviderAction,
@@ -25,6 +26,7 @@ export default async function AIPage({ searchParams }: { searchParams: Search })
   const q = await searchParams;
   const search = (q.q ?? '').trim();
   const ws = await getWorkspace();
+  await ensureReferencePrices(ws.id); // custo pré-configurado: modelos conhecidos sem preço recebem o de referência
   const [providers, prefs, active, catalog] = await Promise.all([
     prisma.aIProvider.findMany({ where: { workspaceId: ws.id }, orderBy: { createdAt: 'asc' }, include: { _count: { select: { models: true } } } }),
     prisma.aITaskPreference.findMany({ where: { workspaceId: ws.id } }),
@@ -150,7 +152,7 @@ export default async function AIPage({ searchParams }: { searchParams: Search })
       </div>
       <VideoNote />
 
-      <div className="section"><div><h2>3. Modelos ativos ({active.length})</h2><p>Só modelos ativos entram no roteamento. Confirme as modalidades (a detecção é uma sugestão) e informe o preço: sem preço, o custo não é controlável e o modelo é bloqueado.</p></div></div>
+      <div className="section"><div><h2>3. Modelos ativos ({active.length})</h2><p>Só modelos ativos entram no roteamento. Confirme as modalidades (a detecção é uma sugestão) e confira o preço: os modelos conhecidos já vêm com o preço de referência; sem preço, o custo não é controlável e o modelo é bloqueado.</p></div></div>
       {active.length === 0 ? (
         <div className="card empty">Nenhum modelo ativo. Sincronize o catálogo de um provedor e ative os modelos abaixo.</div>
       ) : (
