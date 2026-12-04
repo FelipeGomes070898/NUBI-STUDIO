@@ -17,6 +17,10 @@
   .t{font-size:22px;font-weight:700;line-height:1.3}
   #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(80px);background:#f4c543;color:#1a1410;font-weight:700;padding:12px 22px;border-radius:999px;transition:transform .2s;pointer-events:none}
   #toast.on{transform:translateX(-50%) translateY(0)}
+  .all{margin:0 0 18px}
+  textarea{width:100%;height:230px;background:#1c1814;color:#efe3c8;border:2px solid #f4c543;border-radius:14px;padding:16px;font:inherit;font-size:16px;resize:vertical}
+  .btn{display:block;width:100%;margin-top:10px;background:#f4c543;color:#1a1410;border:0;border-radius:14px;padding:16px;font:700 18px system-ui,sans-serif;cursor:pointer}
+  .btn:active{filter:brightness(.9)}
   p.hint{color:#9a8f78;font-size:14px;margin:0 0 6px}
 </style>
 </head>
@@ -25,12 +29,14 @@
 <p class="hint">Toque em qualquer bloco para copiar.</p>
 
 <h2>Primeira Guerra Mundial</h2>
+<div class="all"><textarea readonly></textarea><button class="btn">Copiar tudo</button></div>
 <button class="card t">A Primeira Guerra Mundial em 3 minutos</button>
 <button class="card">Como um único tiro em Sarajevo, em 1914, levou o mundo à Primeira Guerra Mundial. Das trincheiras ao armistício, a história resumida em menos de 3 minutos. Siga para mais histórias.</button>
 <button class="card">#primeiraguerramundial #história #historia #guerra #1914 #historiadobrasil #curiosidades #educação #shorts #primeiraguerra #wwi #ww1 #fatoshistoricos #documentario</button>
 <button class="card">primeira guerra mundial, primeira guerra mundial resumo, causas da primeira guerra, como começou a primeira guerra mundial, Franz Ferdinand, atentado de Sarajevo, trincheiras, tríplice entente, tratado de Versalhes, Brasil na primeira guerra, história resumida, guerra mundial explicada</button>
 
 <h2>Ascensão de Hitler</h2>
+<div class="all"><textarea readonly></textarea><button class="btn">Copiar tudo</button></div>
 <button class="card t">Como a democracia foi entregue em 1 minuto</button>
 <button class="card">De artista reprovado a chanceler da Alemanha: como Hitler chegou ao poder sem vencer uma eleição por maioria, e como a democracia caiu aos poucos. Siga para mais histórias.</button>
 <button class="card">#história #historia #democracia #alemanha #segundaguerra #1933 #republicadeweimar #curiosidades #educação #shorts #aprendanotiktok #fatoshistoricos</button>
@@ -46,6 +52,14 @@ document.querySelectorAll('.card').forEach(b=>b.addEventListener('click',async()
   try{await navigator.clipboard.writeText(txt);ok=true}catch(e){ok=fallback(txt)}
   if(ok)done(b);else{const r=document.createRange();r.selectNodeContents(b);const s=getSelection();s.removeAllRanges();s.addRange(r);toast.textContent='Selecionado: copie com Ctrl+C';toast.classList.add('on');setTimeout(()=>toast.classList.remove('on'),2200)}
 }));
+
+document.querySelectorAll('.all').forEach(box=>{
+  const cards=[];let n=box.nextElementSibling;while(n&&n.classList.contains('card')){cards.push(n.textContent.trim());n=n.nextElementSibling}
+  const ta=box.querySelector('textarea'),btn=box.querySelector('.btn');ta.value=cards.join('\n\n');
+  btn.addEventListener('click',async()=>{let ok=false;try{await navigator.clipboard.writeText(ta.value);ok=true}catch(e){ok=fallback(ta.value)}
+    if(ok){btn.textContent='Copiado!';toast.textContent='Copiado!';toast.classList.add('on');clearTimeout(tm);tm=setTimeout(()=>{toast.classList.remove('on');btn.textContent='Copiar tudo'},1400)}
+    else{ta.focus();ta.select();toast.textContent='Selecionado: copie com Ctrl+C';toast.classList.add('on');setTimeout(()=>toast.classList.remove('on'),2200)}});
+});
 </script>
 </body>
 </html>
