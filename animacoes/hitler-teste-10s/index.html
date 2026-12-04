@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Teste de estilo 10s — A ascensão (9:16)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@800&display=swap" rel="stylesheet">
+<style>
+  html,body{margin:0;height:100%;background:#000;overflow:hidden}
+  #stage{position:absolute;left:50%;top:50%;width:1080px;height:1920px;transform-origin:0 0;background:#1A1410;overflow:hidden}
+  #stage svg{position:absolute;inset:0;width:1080px;height:1920px}
+  #cap{position:absolute;left:40px;right:40px;top:1280px;text-align:center;font:800 104px/1.05 'Poppins',Arial Black,sans-serif;color:#F4C543;
+       -webkit-text-stroke:14px #1A1410;paint-order:stroke fill;text-shadow:0 8px 0 #1A1410;transform-origin:50% 50%;pointer-events:none;letter-spacing:-1px}
+  #ui{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:#1A1410;z-index:5}
+  #play{font:800 64px 'Poppins',Arial Black,sans-serif;background:#F4C543;color:#1A1410;border:14px solid #1A1410;outline:6px solid #F4C543;
+        padding:40px 90px;border-radius:0;cursor:pointer;box-shadow:14px 14px 0 #C2412D}
+  #count{font:800 460px 'Poppins',Arial Black,sans-serif;color:#F4C543;-webkit-text-stroke:20px #1A1410;paint-order:stroke fill;display:none}
+  #sub{position:absolute;bottom:260px;width:100%;text-align:center;font:800 44px 'Poppins',Arial,sans-serif;color:#EFE3C8;opacity:.7}
+</style>
+</head>
+<body>
+<div id="stage">
+  <svg id="svg" viewBox="0 0 1080 1920" xmlns="http://www.w3.org/2000/svg">
+    <defs>
+      <filter id="boil" x="-5%" y="-5%" width="110%" height="110%">
+        <feTurbulence id="turb" type="fractalNoise" baseFrequency="0.013" numOctaves="2" seed="1" result="n"/>
+        <feDisplacementMap in="SourceGraphic" in2="n" scale="11" xChannelSelector="R" yChannelSelector="G"/>
+      </filter>
+      <filter id="paper" x="0" y="0" width="100%" height="100%">
+        <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="3" seed="7" result="t"/>
+        <feColorMatrix type="matrix" values="0 0 0 0 0.35  0 0 0 0 0.26  0 0 0 0 0.15  0 0 0 0.55 -0.12"/>
+      </filter>
+      <radialGradient id="vig" cx="50%" cy="50%" r="75%"><stop offset="60%" stop-color="#1A1410" stop-opacity="0"/><stop offset="100%" stop-color="#1A1410" stop-opacity=".55"/></radialGradient>
+      <clipPath id="eyeL"><path id="eyeLp" d=""/></clipPath>
+      <clipPath id="eyeR"><path id="eyeRp" d=""/></clipPath>
+    </defs>
+    <g id="world" filter="url(#boil)"></g>
+    <rect width="1080" height="1920" filter="url(#paper)" style="mix-blend-mode:multiply" opacity=".55"/>
+    <rect width="1080" height="1920" fill="url(#vig)"/>
+  </svg>
+  <div id="cap"></div>
+  <div id="ui"><button id="play">▶ Reproduzir</button><div id="count"></div><div id="sub">Teste de estilo · 10 s</div></div>
+</div>
+
+<script>
+const INK='#1A1410', PAPER='#EFE3C8', OCRE='#D99A2B', TERRA='#6B3E26', MAR='#2F6F73', CEU='#8FB8C9', RED='#C2412D', YEL='#F4C543', SKIN='#E2B48C', SKIN_D='#BE8660';
+const FPS=12, DUR=10;
+const SHOTS=[
+  {s:0,e:2,cap:'Viena, 1908.',fn:shot1},
+  {s:2,e:5,cap:'Reprovado. Duas vezes.',fn:shot2},
+  {s:5,e:8,cap:'Um artista falido.',fn:shot3},
+  {s:8,e:10,cap:'25 anos depois: chanceler.',fn:shot4},
+];
+const sw=(w)=>`stroke="${INK}" stroke-width="${w}" stroke-linejoin="round" stroke-linecap="round"`;
+const ease=(x)=>x<0?0:x>1?1:x*x*(3-2*x);
+const rnd=(n)=>{const x=Math.sin(n*127.1+311.7)*43758.5453;return x-Math.floor(x)};
+const cam=(p,z0,z1,x0,x1,y0,y1,cx=540,cy=960)=>{const z=z0+(z1-z0)*p, x=x0+(x1-x0)*p, y=y0+(y1-y0)*p;return `translate(${cx+x} ${cy+y}) scale(${z}) translate(${-cx} ${-cy})`};
+
+/* ---------- PLANO 1: close-up extremo nos olhos ---------- */
+function eyePath(cx,cy,w,hTop,hBot){return `M${cx-w} ${cy+8} Q${cx} ${cy-hTop} ${cx+w} ${cy-6} Q${cx} ${cy+hBot} ${cx-w} ${cy+8} Z`}
+function shot1(t,d){
+  const p=t/d, look=Math.sin(t*2.2)*20+ (t>1.1?14:0), lookY=Math.sin(t*1.7)*5;
+  const blink = t>1.25&&t<1.5 ? Math.sin((t-1.25)/0.25*Math.PI) : 0;
+  const eyes=[[330,860],[760,880]].map(([cx,cy],i)=>{
+    const d1=eyePath(cx,cy,175,95,70), id='e'+i;
+    return `<clipPath id="${id}"><path d="${d1}"/></clipPath>
+    <path d="${d1}" fill="${PAPER}" ${sw(14)}/>
+    <g clip-path="url(#${id})">
+      <circle cx="${cx+look}" cy="${cy+lookY}" r="74" fill="${CEU}" ${sw(9)}/>
+      <circle cx="${cx+look}" cy="${cy+lookY}" r="30" fill="${INK}"/>
+      <circle cx="${cx+look-18}" cy="${cy+lookY-20}" r="11" fill="${PAPER}"/>
+      <rect x="${cx-190}" y="${cy-130}" width="380" height="${blink*215}" fill="${SKIN}"/>
+      <path d="M${cx-190} ${cy-130+blink*215} L${cx+190} ${cy-130+blink*215}" ${sw(12)} opacity="${blink>0.02?1:0}"/>
+    </g>
+    <path d="${d1}" fill="none" ${sw(14)}/>
+    <path d="M${cx-170} ${cy-4} Q${cx} ${cy-130} ${cx+170} ${cy-10}" fill="none" ${sw(10)} opacity=".9"/>`;
+  }).join('');
+  return `<g transform="${cam(p,1.0,1.14,0,0,0,-30)}">
+    <rect x="-100" y="-100" width="1280" height="2120" fill="${SKIN}"/>
+    <polygon points="520,640 640,640 700,1500 470,1500" fill="${SKIN_D}" opacity=".9"/>
+    <polygon points="-100,1280 1180,1100 1180,2020 -100,2020" fill="${SKIN_D}" opacity=".35"/>
+    <path d="M60 520 L620 560 L600 660 L90 640Z" fill="${INK}"/>
+    <path d="M1020 540 L520 570 L560 680 L1000 650Z" fill="${INK}" transform="translate(0 40)"/>
+    <path d="M110 380 Q540 300 980 400" fill="none" ${sw(12)} opacity=".7"/>
+    <path d="M150 440 Q540 360 940 460" fill="none" ${sw(10)} opacity=".6"/>
+    ${eyes}
+    <path d="M560 940 Q540 1280 500 1380" fill="none" ${sw(13)}/>
+    <path d="M440 1440 Q540 1500 650 1430" fill="none" ${sw(14)}/>
+    <ellipse cx="470" cy="1440" rx="34" ry="22" fill="${INK}"/><ellipse cx="640" cy="1430" rx="34" ry="22" fill="${INK}"/>
+    <path d="M300 1620 Q540 1560 780 1620 L760 1700 Q540 1650 320 1700Z" fill="${INK}"/>
+  </g>`;
+}
+
+/* ---------- PLANO 2: close-up da carta de rejeição ---------- */
+function shot2(t,d){
+  const p=t/d, shake=Math.sin(t*38)*(t<0.8?2.5:6*Math.max(0,1-(t-0.8)*1.2)), stampT=(t-0.9)/0.18;
+  const stampS = stampT<0?0: stampT<1? 2.4-1.4*ease(stampT):1;
+  const lines=[0,1,2,3,4,5,6].map(i=>`<rect x="${-250}" y="${-290+i*52}" width="${i==6?260:500-(i%3)*40}" height="14" fill="${INK}" opacity=".75"/>`).join('');
+  const motes=[...Array(14)].map((_,i)=>{const x=(rnd(i)*1080+t*20*(i%3+1))%1080,y=(rnd(i+40)*1920-t*60*(1+i%2)+1920)%1920;return `<circle cx="${x}" cy="${y}" r="${5+rnd(i+9)*6}" fill="${YEL}" opacity=".65"/>`}).join('');
+  return `<g transform="${cam(p,1.0,1.12,0,0,10,-20)}">
+    <rect x="-100" y="-100" width="1280" height="2120" fill="${TERRA}"/>
+    <polygon points="1080,0 1080,420 180,1920 -100,1920 -100,1700 560,0" fill="${OCRE}" opacity=".30"/>
+    <polygon points="620,0 1080,0 1080,380 380,1920 140,1920" fill="${YEL}" opacity=".16"/>
+    <g transform="translate(${540+shake} ${790}) rotate(${-4+shake*.25})">
+      <polygon points="-300,420 400,430 380,500 -280,480" fill="${INK}" opacity=".35"/>
+      <rect x="-330" y="-440" width="660" height="880" fill="${PAPER}" ${sw(14)}/>
+      <rect x="-330" y="-440" width="660" height="110" fill="${OCRE}" opacity=".45"/>
+      <circle cx="-250" cy="-385" r="30" fill="${RED}" ${sw(8)}/>
+      ${lines}
+      <g transform="translate(40 150) rotate(-14) scale(${stampS})" opacity="${stampT<0?0:1}">
+        <rect x="-300" y="-85" width="600" height="170" fill="none" stroke="${RED}" stroke-width="16"/>
+        <text x="0" y="40" text-anchor="middle" font-family="Poppins,Arial Black,sans-serif" font-weight="800" font-size="104" fill="${RED}">REJEITADO</text>
+      </g>
+    </g>
+    <path d="M-100 1960 L-100 1500 Q60 1340 250 1380 L360 1480 L420 1620 L330 1960Z" fill="${MAR}" ${sw(13)}/>
+    <path d="M250 1380 Q330 1230 440 1180 Q520 1150 540 1220 L520 1320 Q460 1400 420 1620Z" fill="${SKIN}" ${sw(13)}/>
+    <path d="M440 1180 Q470 1090 520 1100 Q570 1120 540 1220" fill="${SKIN}" ${sw(13)}/>
+    <path d="M1180 1960 L1180 1500 Q1010 1340 830 1380 L720 1480 L660 1620 L750 1960Z" fill="${MAR}" ${sw(13)}/>
+    <path d="M830 1380 Q760 1230 650 1180 Q570 1150 550 1220 L570 1320 Q630 1400 660 1620Z" fill="${SKIN}" ${sw(13)}/>
+    <path d="M650 1180 Q620 1090 570 1100 Q520 1120 550 1220" fill="${SKIN}" ${sw(13)}/>
+    ${motes}
+  </g>`;
+}
+
+/* ---------- PLANO 3: plano médio, o artista na neve (panorâmica à esquerda) ---------- */
+function snow(t,n,sp){return [...Array(n)].map((_,i)=>{const x=(rnd(i+3)*1200-60+Math.sin(t*1.5+i)*30)%1200,y=((rnd(i+90)*2000+t*sp*(0.6+rnd(i)))%2000)-40;return `<circle cx="${x}" cy="${y}" r="${5+rnd(i+5)*9}" fill="${PAPER}" opacity=".9"/>`}).join('')}
+function building(x,w,h,col,win){let g=`<rect x="${x}" y="${1300-h}" width="${w}" height="${h+700}" fill="${col}" ${sw(10)}/>`;
+  for(let wy=1300-h+60;wy<1250;wy+=110)for(let wx=x+30;wx<x+w-60;wx+=90)g+=`<rect x="${wx}" y="${wy}" width="46" height="66" fill="${win}" ${sw(6)}/>`;return g}
+function shot3(t,d){
+  const p=ease(t/d), bob=Math.sin(t*3)*5;
+  const far=`${building(-200,320,760,TERRA,OCRE)}${building(140,260,980,MAR,OCRE)}${building(400,300,640,TERRA,YEL)}${building(700,340,880,MAR,OCRE)}${building(1040,300,700,TERRA,OCRE)}`;
+  return `<rect width="1080" height="1920" fill="${CEU}"/>
+  <circle cx="860" cy="420" r="150" fill="${PAPER}" opacity=".85"/>
+  <g transform="translate(${60-120*p} 0)">${far}</g>
+  <rect y="1300" width="1080" height="700" fill="${PAPER}"/>
+  <polygon points="-100,1330 1180,1330 1180,1380 -100,1420" fill="${CEU}" opacity=".5"/>
+  <g transform="translate(${80-260*p} 0)">
+    <rect x="1040" y="500" width="26" height="900" fill="${INK}"/><rect x="990" y="480" width="120" height="70" fill="${YEL}" ${sw(9)}/>
+  </g>
+  <g transform="translate(${100-60*p} ${bob})">
+    <polygon points="880,1920 1180,1920 1180,1700 1000,1580" fill="${INK}" opacity=".28"/>
+    <path d="M190 1920 L250 1380 Q540 1190 830 1380 L890 1920Z" fill="${MAR}" ${sw(13)}/>
+    <path d="M540 1260 L470 1920 M540 1260 L610 1920" fill="none" ${sw(9)} opacity=".7"/>
+    <rect x="500" y="1060" width="86" height="170" fill="${SKIN_D}" ${sw(12)}/>
+    <path d="M360 1290 Q540 1400 720 1290 L700 1190 Q540 1270 380 1190Z" fill="${RED}" ${sw(13)}/>
+    <ellipse cx="540" cy="860" rx="162" ry="200" fill="${SKIN}" ${sw(14)}/>
+    <ellipse cx="380" cy="880" rx="30" ry="46" fill="${SKIN}" ${sw(10)}/><ellipse cx="702" cy="880" rx="30" ry="46" fill="${SKIN}" ${sw(10)}/>
+    <path d="M378 800 Q360 640 520 636 Q690 630 704 790 Q640 700 560 730 Q470 770 440 840 Q400 850 378 800Z" fill="${INK}"/>
+    <path d="M440 790 Q540 740 650 790" fill="none" ${sw(14)}/>
+    <ellipse cx="470" cy="850" rx="22" ry="${t%2.2<0.1?3:14}" fill="${INK}"/><ellipse cx="610" cy="850" rx="22" ry="${t%2.2<0.1?3:14}" fill="${INK}"/>
+    <path d="M440 820 L500 836 M650 820 L590 836" fill="none" ${sw(14)}/>
+    <path d="M545 860 L520 940 L560 944" fill="none" ${sw(10)}/>
+    <rect x="500" y="962" width="86" height="24" fill="${INK}"/>
+    <path d="M512 1010 Q545 1022 578 1008" fill="none" ${sw(10)}/>
+    <g transform="rotate(-6 250 1560)"><rect x="90" y="1230" width="360" height="560" fill="${TERRA}" ${sw(13)}/>
+      <rect x="90" y="1230" width="360" height="90" fill="${OCRE}" opacity=".5"/>
+      <path d="M120 1380 L420 1380 M120 1470 L380 1470" ${sw(9)} opacity=".6"/></g>
+    <path d="M300 1540 Q330 1470 400 1480 L420 1580 Q360 1620 300 1590Z" fill="${SKIN}" ${sw(12)}/>
+  </g>
+  ${snow(t,46,320)}`;
+}
+
+/* ---------- PLANO 4: plano aberto, o salão e a multidão ---------- */
+function person(x,y,s,col){return `<g transform="translate(${x} ${y}) scale(${s})"><circle cx="0" cy="-70" r="26" fill="${INK}"/><path d="M-36 0 Q-34 -50 0 -52 Q34 -50 36 0Z" fill="${col}" ${sw(7)}/></g>`}
+function shot4(t,d){
+  const p=t/d, walk=ease(p), fy=1470-walk*260, fs=1.1-walk*0.45, step=Math.sin(t*14)*4;
+  const crowd=[...Array(20)].map((_,i)=>{const row=i%2, side=i<10?-1:1, k=Math.floor(i/2)%5;const y=1700-k*80-row*30;const x=540+side*(250+k*20+ row*90);return person(x,y+Math.sin(t*5+i)*4,1.15-k*.1,i%3?INK:TERRA)}).join('');
+  const cols=[...Array(6)].map((_,i)=>`<rect x="${220+i*136}" y="520" width="70" height="640" fill="${PAPER}" ${sw(11)}/>`).join('');
+  return `<g transform="${cam(p,1.0,1.18,0,0,0,40,540,1000)}">
+    <rect width="1080" height="1920" fill="${RED}"/>
+    <rect y="620" width="1080" height="520" fill="${OCRE}"/>
+    <rect y="900" width="1080" height="300" fill="${YEL}" opacity=".7"/>
+    <circle cx="540" cy="760" r="210" fill="${YEL}" ${sw(0)} opacity=".9"/>
+    <polygon points="140,1160 940,1160 940,520 540,380 140,520" fill="${INK}"/>
+    <polygon points="200,1160 880,1160 880,560 540,440 200,560" fill="${PAPER}" ${sw(12)}/>
+    ${cols}
+    <rect x="450" y="900" width="180" height="270" fill="${INK}"/>
+    <rect x="470" y="930" width="140" height="240" fill="${OCRE}"/>
+    <polygon points="100,1180 980,1180 1080,1260 0,1260" fill="${TERRA}" ${sw(11)}/>
+    <polygon points="-100,1260 1180,1260 1180,1980 -100,1980" fill="${TERRA}"/>
+    <polygon points="440,1190 640,1190 880,1980 200,1980" fill="${OCRE}" ${sw(11)}/>
+    <rect x="40" y="260" width="130" height="880" fill="${RED}" ${sw(12)}/><rect x="80" y="260" width="50" height="880" fill="${INK}"/>
+    <rect x="910" y="260" width="130" height="880" fill="${RED}" ${sw(12)}/><rect x="950" y="260" width="50" height="880" fill="${INK}"/>
+    ${crowd}
+    <g transform="translate(${540+step*.3} ${fy}) scale(${fs})">
+      <polygon points="-20,0 20,0 -520,420 -640,380" fill="${INK}" opacity=".35"/>
+      <circle cx="0" cy="-150" r="40" fill="${SKIN}" ${sw(9)}/>
+      <path d="M-34 -160 Q0 -205 34 -160 Q10 -178 -34 -160Z" fill="${INK}"/>
+      <path d="M-42 0 Q-44 -105 0 -108 Q44 -105 42 0Z" fill="${MAR}" ${sw(9)}/>
+      <path d="M-22 0 L-26 ${60+step} M22 0 L26 ${60-step}" ${sw(14)}/>
+    </g>
+  </g>`;
+}
+
+/* ---------- player ---------- */
+const stage=document.getElementById('stage'), world=document.getElementById('world'), turb=document.getElementById('turb'), capEl=document.getElementById('cap');
+function fit(){const s=Math.min(innerWidth/1080,innerHeight/1920);stage.style.transform=`scale(${s}) translate(-540px,-960px)`}
+addEventListener('resize',fit);fit();
+let lastF=-1,lastShot=-1;
+function render(t){
+  t=Math.min(t,DUR-0.0001);
+  const f=Math.floor(t*FPS);
+  const sh=SHOTS.findIndex(s=>t>=s.s&&t<s.e), S=SHOTS[sh];
+  const ts=Math.floor((t-S.s)*FPS)/FPS;
+  turb.setAttribute('seed',(f%3)+1);
+  world.innerHTML=S.fn(ts,S.e-S.s);
+  capEl.textContent=S.cap;
+  const pop=Math.max(0,1-ts/0.22);capEl.style.transform=`scale(${1+0.28*pop*pop})`;
+  lastF=f;return sh;
+}
+window.__render=render;
+/* som: batida de tambor sintetizada */
+let ac;
+function drum(at){
+  if(!ac)return;const o=ac.createOscillator(),g=ac.createGain();
+  o.type='sine';o.frequency.setValueAtTime(160,at);o.frequency.exponentialRampToValueAtTime(42,at+0.22);
+  g.gain.setValueAtTime(0.0001,at);g.gain.exponentialRampToValueAtTime(0.9,at+0.012);g.gain.exponentialRampToValueAtTime(0.0001,at+0.42);
+  o.connect(g).connect(ac.destination);o.start(at);o.stop(at+0.45);
+  const b=ac.createBuffer(1,ac.sampleRate*0.06,ac.sampleRate),d=b.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=(Math.random()*2-1)*(1-i/d.length);
+  const n=ac.createBufferSource(),ng=ac.createGain();n.buffer=b;ng.gain.value=0.25;n.connect(ng).connect(ac.destination);n.start(at);
+}
+const ui=document.getElementById('ui'),playB=document.getElementById('play'),countEl=document.getElementById('count'),sub=document.getElementById('sub');
+render(0);
+playB.onclick=()=>{
+  try{ac=new (window.AudioContext||window.webkitAudioContext)();ac.resume&&ac.resume()}catch(e){ac=null}
+  playB.style.display='none';sub.style.display='none';countEl.style.display='block';
+  let n=3;countEl.textContent=n;
+  const iv=setInterval(()=>{n--;if(n>0){countEl.textContent=n}else{clearInterval(iv);ui.style.display='none';start()}},1000);
+};
+function start(){
+  const t0=performance.now()+60;
+  if(ac)SHOTS.forEach(s=>drum(ac.currentTime+0.06+s.s));
+  let lf=-1;
+  (function loop(now){
+    const t=Math.max(0,(now-t0)/1000);
+    const f=Math.floor(t*FPS);
+    if(f!==lf){lf=f;render(t)}
+    if(t<DUR)requestAnimationFrame(loop);else render(DUR-0.0001); /* mantém o último quadro */
+  })(performance.now());
+}
+</script>
+</body>
+</html>
