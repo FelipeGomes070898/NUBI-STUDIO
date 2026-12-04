@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Como a democracia foi entregue — 9:16</title>
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@800&display=swap" rel="stylesheet">
+<style>
+  html,body{margin:0;height:100%;background:#000;overflow:hidden}
+  #stage{position:absolute;left:50%;top:50%;width:1080px;height:1920px;transform-origin:0 0;background:#1A1410;overflow:hidden}
+  #stage svg{position:absolute;inset:0;width:1080px;height:1920px}
+  #cap{position:absolute;left:36px;right:36px;top:1290px;text-align:center;font:800 104px/1.05 'Poppins',Arial Black,sans-serif;color:#F4C543;
+       -webkit-text-stroke:14px #1A1410;paint-order:stroke fill;text-shadow:0 8px 0 #1A1410;pointer-events:none;letter-spacing:-1px}
+  #ui{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:#1A1410;z-index:5}
+  #play{font:800 64px 'Poppins',Arial Black,sans-serif;background:#F4C543;color:#1A1410;border:14px solid #1A1410;outline:6px solid #F4C543;padding:40px 90px;cursor:pointer;box-shadow:14px 14px 0 #C2412D}
+</style>
+</head>
+<body>
+<div id="stage">
+  <svg id="svg" viewBox="0 0 1080 1920" xmlns="http://www.w3.org/2000/svg">
+    <defs>
+      <filter id="boil" x="-5%" y="-5%" width="110%" height="110%">
+        <feTurbulence id="turb" type="fractalNoise" baseFrequency="0.013" numOctaves="2" seed="1" result="n"/>
+        <feDisplacementMap in="SourceGraphic" in2="n" scale="10" xChannelSelector="R" yChannelSelector="G"/>
+      </filter>
+      <filter id="paper" x="0" y="0" width="100%" height="100%">
+        <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="3" seed="7"/>
+        <feColorMatrix type="matrix" values="0 0 0 0 0.35  0 0 0 0 0.26  0 0 0 0 0.15  0 0 0 0.55 -0.12"/>
+      </filter>
+      <radialGradient id="vig" cx="50%" cy="50%" r="75%"><stop offset="55%" stop-color="#1A1410" stop-opacity="0"/><stop offset="100%" stop-color="#1A1410" stop-opacity=".62"/></radialGradient>
+    </defs>
+    <g id="world" filter="url(#boil)"></g>
+    <rect width="1080" height="1920" filter="url(#paper)" style="mix-blend-mode:multiply" opacity=".5"/>
+    <rect width="1080" height="1920" fill="url(#vig)"/>
+    <rect id="flash" width="1080" height="1920" fill="#EFE3C8" opacity="0"/>
+  </svg>
+  <div id="cap"></div>
+  <div id="ui"><button id="play">▶ Reproduzir</button></div>
+</div>
+<script src="timeline.js"></script>
+<script>
+const INK='#1A1410',PAPER='#EFE3C8',OCRE='#D99A2B',TERRA='#6B3E26',MAR='#2F6F73',CEU='#8FB8C9',RED='#C2412D',YEL='#F4C543',SKIN='#E2B48C',SKIN_D='#BE8660',NIGHT='#1F2A3A',NIGHT2='#2B3A4E',GREY='#7C8A8E',DRED='#7A2A1F';
+const sw=(w)=>`stroke="${INK}" stroke-width="${w}" stroke-linejoin="round" stroke-linecap="round"`;
+const ease=x=>x<0?0:x>1?1:x*x*(3-2*x);
+const clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x));
+const rnd=n=>{const x=Math.sin(n*127.1+311.7)*43758.5453;return x-Math.floor(x)};
+const lerp=(a,b,p)=>a+(b-a)*p;
+const cam=(p,z0,z1,x0,x1,y0,y1,cx=540,cy=960)=>{const z=lerp(z0,z1,p),x=lerp(x0,x1,p),y=lerp(y0,y1,p);return `translate(${cx+x} ${cy+y}) scale(${z}) translate(${-cx} ${-cy})`};
+const shk=(t,a)=>`translate(${Math.sin(t*61)*a} ${Math.cos(t*53)*a})`;
+const R=(x,y,w,h,f,s=10)=>`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${f}" ${s?sw(s):''}/>`;
+const C=(x,y,r,f,s=0)=>`<circle cx="${x}" cy="${y}" r="${r}" fill="${f}" ${s?sw(s):''}/>`;
+const PG=(pts,f,s=10,o=1)=>`<polygon points="${pts}" fill="${f}" ${s?sw(s):''} opacity="${o}"/>`;
+const TX=(x,y,txt,sz,f,anchor='middle',extra='')=>`<text x="${x}" y="${y}" text-anchor="${anchor}" font-family="Poppins,Arial Black,sans-serif" font-weight="800" font-size="${sz}" fill="${f}" ${extra}>${txt}</text>`;
+
+/* ---------- peças reutilizáveis ---------- */
+function snow(t,n,sp,col=PAPER){return [...Array(n)].map((_,i)=>{const x=(rnd(i+3)*1200-60+Math.sin(t*1.5+i)*30+1200)%1200,y=((rnd(i+90)*2000+t*sp*(0.6+rnd(i)))%2000)-40;return C(x,y,4+rnd(i+5)*8,col).replace('/>',' opacity=".85"/>')}).join('')}
+function embers(t,n,col=YEL){return [...Array(n)].map((_,i)=>{const x=rnd(i)*1080+Math.sin(t*2+i)*40,y=1920-((rnd(i+50)*1920+t*240*(0.5+rnd(i+3)))%1920);return C(x,y,3+rnd(i+9)*6,col).replace('/>',` opacity="${0.4+rnd(i+2)*.5}"/>`)}).join('')}
+function dust(t,n,col=YEL){return [...Array(n)].map((_,i)=>{const x=(rnd(i)*1080+t*18*(i%3+1))%1080,y=(rnd(i+40)*1920-t*50*(1+i%2)+1920)%1920;return C(x,y,4+rnd(i+9)*6,col).replace('/>',' opacity=".55"/>')}).join('')}
+function bands(cols,y0,y1){const h=(y1-y0)/cols.length;return cols.map((c,i)=>R(-20,y0+i*h,1120,h+2,c,0)).join('')}
+function windows(x,y,w,h,col,t,seed=0){let g='';for(let wy=y+50;wy<y+h-70;wy+=105)for(let wx=x+28;wx<x+w-60;wx+=88){const on=rnd(wx*7+wy+seed)>.45;g+=R(wx,wy,46,64,on?(rnd(wx+wy+Math.floor(t*3))>.97?INK:col):INK,5)}return g}
+function building(x,w,h,base,col,t,seed){return R(x,base-h,w,h+800,col==='x'?TERRA:col,10)+windows(x,base-h,w,h,YEL,t,seed)}
+/* homem andando (3/4) — visual simples e reconhecível no celular */
+function man(x,y,s,t,o={}){const {coat=MAR,hat=null,walk=1,sack=false,hunch=0,head=SKIN,helmet=false,spd=7}=o;const sp=Math.sin(t*spd)*walk,ab=Math.abs(Math.sin(t*spd))*walk*10;
+ return `<g transform="translate(${x} ${y-ab}) scale(${s})">
+  <path d="M-30 0 L-34 ${200+sp*34}" ${sw(26)} fill="none"/><path d="M30 0 L34 ${200-sp*34}" ${sw(26)} fill="none"/>
+  <rect x="-52" y="${200+sp*34}" width="46" height="22" fill="${INK}"/><rect x="8" y="${200-sp*34}" width="46" height="22" fill="${INK}"/>
+  <path d="M-70 10 Q-78 -190 ${-5+hunch} -230 Q80 -190 74 10Z" fill="${coat}" ${sw(12)}/>
+  <path d="M-62 -150 L${-100-sp*14} -30" ${sw(34)} fill="none"/><path d="M62 -150 L${100+sp*14} -30" ${sw(34)} fill="none"/>
+  ${sack?`<ellipse cx="-90" cy="-190" rx="62" ry="78" fill="${TERRA}" ${sw(11)}/>`:''}
+  <ellipse cx="${hunch}" cy="-285" rx="58" ry="66" fill="${head}" ${sw(11)}/>
+  ${helmet?`<path d="M${hunch-70} -290 Q${hunch} -400 ${hunch+70} -290 Z" fill="${GREY}" ${sw(11)}/>`:hat?`<path d="M${hunch-72} -300 L${hunch+72} -300 L${hunch+50} -372 L${hunch-50} -372Z" fill="${hat}" ${sw(11)}/>`:`<path d="M${hunch-58} -300 Q${hunch} -370 ${hunch+58} -296 Q${hunch+10} -320 ${hunch-58} -300Z" fill="${INK}"/>`}
+ </g>`}
+/* silhueta de multidão */
+function crowd(y,n,t,o={}){const {col=INK,s=1,spread=1080,x0=0,arms=false,seed=0}=o;let g='';for(let i=0;i<n;i++){const x=x0+(i+0.5+(rnd(i+seed)-.5)*.6)*spread/n,yy=y+rnd(i+seed+7)*60+Math.sin(t*4+i*1.7)*5,k=s*(.85+rnd(i+seed+3)*.35);
+  g+=`<g transform="translate(${x} ${yy}) scale(${k})"><circle cx="0" cy="-92" r="32" fill="${col}"/><path d="M-46 80 Q-50 -52 0 -58 Q50 -52 46 80Z" fill="${col}"/>${arms&&(Math.sin(t*5+i*2.3)>.2)?`<path d="M40 -30 L62 -118" stroke="${col}" stroke-width="22" stroke-linecap="round"/>`:''}</g>`}return g}
+/* nota de dinheiro */
+function bill(x,y,r,s,t,txt='1.000.000'){return `<g transform="translate(${x} ${y}) rotate(${r}) scale(${s})">${R(-120,-60,240,120,PAPER,8)}${C(0,0,34,OCRE,6)}${TX(0,-22,txt,26,INK).replace('text-anchor','text-anchor')}${R(-104,38,208,10,TERRA,0)}</g>`}
+/* rosto de Hitler (estilizado, jovem/adulto) */
+function face(x,y,s,o={}){const {mood='stern',look=0,blink=0,hair=INK,rot=0}=o;
+ const eyeH=blink>0.5?3:15;
+ const brows=mood==='shout'?`<path d="M-100 -52 L-26 -22 M100 -52 L26 -22" ${sw(15)} fill="none"/>`:mood==='calm'?`<path d="M-96 -36 Q-60 -52 -22 -36 M96 -36 Q60 -52 22 -36" ${sw(14)} fill="none"/>`:`<path d="M-100 -46 L-24 -28 M100 -46 L24 -28" ${sw(16)} fill="none"/>`;
+ const mouth=mood==='shout'?`<ellipse cx="0" cy="112" rx="44" ry="${34+Math.abs(Math.sin(s*0+look*0))*0}" fill="${INK}"/><rect x="-30" y="92" width="60" height="14" fill="${PAPER}"/>`:`<path d="M-30 112 Q0 122 30 110" ${sw(11)} fill="none"/>`;
+ return `<g transform="translate(${x} ${y}) rotate(${rot}) scale(${s})">
+  <ellipse cx="-148" cy="10" rx="24" ry="40" fill="${SKIN}" ${sw(10)}/><ellipse cx="148" cy="10" rx="24" ry="40" fill="${SKIN}" ${sw(10)}/>
+  <ellipse cx="0" cy="0" rx="146" ry="184" fill="${SKIN}" ${sw(14)}/>
+  <path d="M-152 -30 Q-170 -190 0 -198 Q172 -190 150 -20 Q110 -128 30 -138 Q-60 -116 -96 -50 Q-130 -30 -152 -30Z" fill="${hair}"/>
+  ${brows}
+  <ellipse cx="-62" cy="4" rx="22" ry="${eyeH}" fill="${INK}"/><ellipse cx="62" cy="4" rx="22" ry="${eyeH}" fill="${INK}"/>
+  <circle cx="${-62+look}" cy="0" r="6" fill="${PAPER}"/><circle cx="${62+look}" cy="0" r="6" fill="${PAPER}"/>
+  <path d="M6 16 L-16 84 L22 88" fill="none" ${sw(10)}/>
+  <rect x="-40" y="90" width="80" height="24" fill="${INK}"/>
+  ${mouth.replace('y="92"','y="120"').replace('cy="112"','cy="140"').replace('M-30 112 Q0 122 30 110','M-26 138 Q0 148 26 136')}
+ </g>`}
+function suitedBody(x,y,s,col=INK,tie=RED){return `<g transform="translate(${x} ${y}) scale(${s})"><path d="M-300 900 L-260 150 Q0 20 260 150 L300 900Z" fill="${col}" ${sw(14)}/><path d="M-60 40 L0 300 L60 40Z" fill="${PAPER}" ${sw(10)}/><path d="M-18 100 L18 100 L26 340 L0 380 L-26 340Z" fill="${tie}" ${sw(8)}/></g>`}
+const PRES_HEAD=(x,y,s)=>`<g transform="translate(${x} ${y}) scale(${s})"><ellipse cx="0" cy="0" rx="130" ry="165" fill="${SKIN}" ${sw(13)}/><path d="M-130 -20 Q-130 -150 0 -165 Q130 -150 130 -20 Q110 -90 0 -100 Q-110 -90 -130 -20Z" fill="${PAPER}" ${sw(9)}/><path d="M-100 80 Q0 50 100 80 Q60 130 0 112 Q-60 130 -100 80Z" fill="${PAPER}" ${sw(9)}/><path d="M-84 -26 L-28 -14 M84 -26 L28 -14" ${sw(14)} fill="none"/><ellipse cx="-52" cy="8" rx="16" ry="11" fill="${INK}"/><ellipse cx="52" cy="8" rx="16" ry="11" fill="${INK}"/></g>`;
+
+/* ======================= CENAS ======================= */
+function eyesScene(t,d){const p=t/d,look=Math.sin(t*2.2)*20+(t>1.1?14:0),blink=t>1.25&&t<1.5?Math.sin((t-1.25)/.25*Math.PI):0;
+ const eyes=[[330,860],[760,880]].map(([cx,cy],i)=>{const e=`M${cx-175} ${cy+8} Q${cx} ${cy-95} ${cx+175} ${cy-6} Q${cx} ${cy+70} ${cx-175} ${cy+8}Z`;
+  return `<clipPath id="e${i}"><path d="${e}"/></clipPath><path d="${e}" fill="${PAPER}" ${sw(14)}/><g clip-path="url(#e${i})">${C(cx+look,cy,74,CEU,9)}${C(cx+look,cy,30,INK)}${C(cx+look-18,cy-20,11,PAPER)}${R(cx-190,cy-130,380,blink*215,SKIN,0)}</g><path d="${e}" fill="none" ${sw(14)}/><path d="M${cx-170} ${cy-4} Q${cx} ${cy-130} ${cx+170} ${cy-10}" fill="none" ${sw(10)}/>`}).join('');
+ const stripes=[...Array(6)].map((_,i)=>PG(`${-200+i*260+t*60},0 ${-80+i*260+t*60},0 ${520+i*260+t*60},1920 ${400+i*260+t*60},1920`,INK,0,.1)).join('');
+ return `<g transform="${cam(p,1,1.14,0,0,0,-30)}">${R(-100,-100,1280,2120,SKIN,0)}${PG('520,640 640,640 700,1500 470,1500',SKIN_D,0,.9)}${PG('-100,1280 1180,1100 1180,2020 -100,2020',SKIN_D,0,.35)}
+ <path d="M60 520 L620 560 L600 660 L90 640Z" fill="${INK}"/><path d="M1020 540 L520 570 L560 680 L1000 650Z" fill="${INK}" transform="translate(0 40)"/>${eyes}
+ <path d="M560 940 Q540 1280 500 1380" fill="none" ${sw(13)}/><path d="M440 1440 Q540 1500 650 1430" fill="none" ${sw(14)}/>${stripes}</g>`}
+
+function letterScene(t,d){const p=t/d,fall=ease((t-d*.68)/(d*.3)),stT=(t-0.7)/0.16,stS=stT<0?0:stT<1?2.4-1.4*ease(stT):1,sh=stT>0&&stT<1.6?Math.sin(t*70)*7*(1-Math.min(1,(stT)/1.6)):0;
+ const lines=[0,1,2,3,4,5,6].map(i=>R(-250,-290+i*52,i==6?260:500-(i%3)*40,14,INK,0).replace('/>',' opacity=".75"/>')).join('');
+ return `<g transform="${cam(p,1,1.1,0,0,10,-20)} translate(${sh} 0)">${R(-100,-100,1280,2120,TERRA,0)}${PG('1080,0 1080,420 180,1920 -100,1920 -100,1700 560,0',OCRE,0,.3)}
+  <g transform="translate(${540} ${790+fall*900}) rotate(${-4+fall*40}) scale(${1-fall*.3})">
+   ${R(-330,-440,660,880,PAPER,14)}${R(-330,-440,660,110,OCRE,0).replace('/>',' opacity=".45"/>')}${C(-250,-385,30,RED,8)}${lines}
+   <g transform="translate(40 150) rotate(-14) scale(${stS})" opacity="${stT<0?0:1}"><rect x="-300" y="-85" width="600" height="170" fill="none" stroke="${RED}" stroke-width="16"/>${TX(0,40,'REJEITADO',104,RED)}</g></g>
+  <path d="M-100 1960 L-100 1500 Q60 1340 250 1380 L360 1480 L420 1620 L330 1960Z" fill="${MAR}" ${sw(13)}/><path d="M250 1380 Q330 1230 440 1180 Q520 1150 540 1220 L520 1320 Q460 1400 420 1620Z" fill="${SKIN}" ${sw(13)}/><path d="M440 1180 Q470 1090 520 1100 Q570 1120 540 1220" fill="${SKIN}" ${sw(13)}/>
+  <path d="M1180 1960 L1180 1500 Q1010 1340 830 1380 L720 1480 L660 1620 L750 1960Z" fill="${MAR}" ${sw(13)}/><path d="M830 1380 Q760 1230 650 1180 Q570 1150 550 1220 L570 1320 Q630 1400 660 1620Z" fill="${SKIN}" ${sw(13)}/><path d="M650 1180 Q620 1090 570 1100 Q520 1120 550 1220" fill="${SKIN}" ${sw(13)}/>${dust(t,14)}</g>`}
+
+function trenchScene(t,d){const p=t/d,fl=Math.sin(t*23)>.55;
+ const boom=[0,1,2].map(i=>{const tt=(t*1.6+i*.37)%1,x=200+i*330,y=520+Math.sin(i*5)*90;return `<g opacity="${1-tt}">${C(x,y,50+tt*190,tt<.3?YEL:RED)}${C(x,y,30+tt*100,OCRE)}</g>`}).join('');
+ return `<g transform="${cam(p,1,1.12,30,-30,0,0)} ${shk(t,7)}">${bands([RED,DRED,TERRA],0,1100)}${fl?R(0,0,1080,1100,YEL,0).replace('/>',' opacity=".25"/>'):''}${boom}
+  ${PG('0,1000 160,880 300,960 440,820 620,980 800,860 1080,960 1080,1920 0,1920',INK,0)}
+  ${[0,1,2,3].map(i=>man(((t*430+i*330)%1500)-200,1320+i*34,.7-i*.04,t+i*.3,{coat:GREY,helmet:true,walk:1.3,spd:11})).join('')}
+  ${man(((t*520)%1500)-250,1620,1.25,t,{coat:TERRA,helmet:true,walk:1.4,spd:12})}${embers(t,18,YEL)}</g>`}
+
+function streetScene(t,d){const p=t/d,off=t*140;
+ const far=[[-200,320,760],[140,260,980],[400,300,640],[700,340,880],[1040,300,700]].map(([x,w,h],i)=>building(((x-off*.3+1500)%1700)-300,w,h,1320,i%2?MAR:NIGHT2,t,i)).join('');
+ const lamp=((860-off+1700)%1700)-300;
+ return `<g transform="${cam(p,1.02,1.1,20,-20,0,-20)}">${bands([NIGHT,NIGHT2],0,1320)}${C(840,380,130,PAPER).replace('/>',' opacity=".9"/>')}${far}${R(-20,1320,1120,700,PAPER,0)}${PG('-20,1330 1100,1330 1100,1400 -20,1440',CEU,0,.5)}
+  <g transform="translate(${lamp} 0)">${R(-14,560,28,840,INK,0)}${R(-70,520,140,70,YEL,9)}${PG('-70,590 70,590 260,1400 -260,1400',YEL,0,.2+Math.sin(t*9)*.04)}</g>
+  ${man(470,1560,1.6,t,{coat:'#3c3c46',hat:INK,sack:true,hunch:-12,walk:.9,spd:6})}${snow(t,56,340)}</g>`}
+
+function defeatScene(t,d){const p=t/d,wave=i=>Math.sin(t*3+i)*14;
+ const flag=[INK,RED,YEL].map((c,i)=>`<path d="M520 ${600+i*74} Q${600+wave(i)} ${620+i*74} ${690} ${640+i*74+wave(i)} L690 ${714+i*74+wave(i)} Q${600+wave(i)} ${694+i*74} 520 ${674+i*74}Z" fill="${c}" ${sw(8)}/>`).join('');
+ return `<g transform="${cam(p,1,1.12,-10,10,0,0)}">${bands([GREY,'#9aa6a8','#aab4b2',PAPER],0,1100)}${PG('0,1100 260,980 520,1060 800,940 1080,1040 1080,1920 0,1920',NIGHT2,0)}
+  ${[0,1,2,3,4,5].map(i=>man(((-t*160+i*260+1500)%1700)-200+0,1180+(i%2)*60,.8+(i%2)*.15,t+i,{coat:i%3?GREY:TERRA,helmet:i%2==0,hat:i%2?INK:null,walk:.7,spd:4,hunch:-14})).join('')}
+  ${R(510,540,14,1000,INK,0)}${flag}${[0,1,2].map(i=>`<path d="M${200+i*220+Math.sin(t*2+i)*60} ${300+i*80} q16 -20 32 0 q16 -20 32 0" fill="none" ${sw(7)}/>`).join('')}</g>`}
+
+function inflationScene(t,d){const p=t/d;
+ const falling=[...Array(18)].map((_,i)=>{const y=((rnd(i)*2000+t*260*(.7+rnd(i+3)))%2100)-120,x=rnd(i+8)*1080+Math.sin(t*2+i)*60;return bill(x,y,Math.sin(t*3+i)*40,.55+rnd(i+1)*.25,t,'1.000.000.000')}).join('');
+ const stack=[...Array(7)].map((_,i)=>R(300+(i%2)*14,1100-i*84,200,76,PAPER,7)+R(300+(i%2)*14,1100-i*84+30,200,14,OCRE,0)).join('');
+ return `<g transform="${cam(p,1,1.1,0,0,0,-30)}">${R(-20,-20,1120,1500,TERRA,0)}${R(-20,1360,1120,600,DRED,0)}${bands([DRED,'#8a3524'],0,1360).replace(/<rect/g,'<rect opacity=".5"')}
+  ${R(40,200,300,420,INK,10)}${R(80,240,220,300,NIGHT2,0)}
+  <g transform="translate(790 1150)">${R(-170,-50,340,290,INK,10)}${[0,1,2].map(i=>R(-160+i*108,-160,98,120,OCRE,8)).join('')}${PG('-90,180 90,180 60,330 -60,330',RED,8,0)}
+   ${[...Array(5)].map((_,i)=>{const h=150+Math.sin(t*10+i)*30;return PG(`${-130+i*60},-50 ${-100+i*60},${-50-h} ${-70+i*60},-50`,i%2?RED:YEL,0,.9)}).join('')}</g>
+  <g transform="translate(350 0)">${stack}${R(300-350+300,1210,240,40,TERRA,0)}</g>
+  <g transform="translate(560 1480)">${C(0,0,70,INK,0)}${C(0,0,48,MAR,0)}${PG('-150,-190 150,-190 190,-30 -190,-30',TERRA,10)}${[0,1,2,3,4].map(i=>bill(-110+i*55,-160+(i%2)*10,(i-2)*12,.32,t,'')).join('')}${C(-100,40,60,INK,10)}${C(100,40,60,INK,10)}</g>
+  ${falling}${embers(t,14,OCRE)}</g>`}
+
+function putschScene(t,d){const p=t/d;
+ if(p>.62){const q=ease((p-.62)/.2),bars=[...Array(9)].map((_,i)=>R(40+i*125,-1000+q*1000,40,1300,GREY,9)).join('');
+  return `<g transform="${shk(t,q<1?9:0)}">${bands([NIGHT,NIGHT2,'#3a4a5c'],0,1920)}${R(-20,1500,1120,500,INK,0)}${man(540,1420,2,t,{coat:'#3c3c46',walk:0,hunch:-8}).replace('</g>','</g>')}${R(0,0,1080,1920,INK,0).replace('/>',' opacity=".25"/>')}${bars}${R(-20,1200,1120,50,INK,0).replace('/>',' opacity="0"/>')}</g>`}
+ const fl=Math.floor(t*12)%7==3&&p>.2;
+ return `<g transform="${cam(p/.62,1,1.12,0,-40,0,0)} ${fl?shk(t,10):''}">${bands([INK,NIGHT,DRED],0,1100)}${PG('0,1100 140,800 300,860 300,1100',NIGHT2,8)}${PG('780,1100 780,760 940,700 1080,820 1080,1100',NIGHT2,8)}${R(-20,1100,1120,900,TERRA,0)}
+  ${[...Array(5)].map((_,i)=>{const x=((i*260-t*120+1500)%1500)-200;return `<g transform="translate(${x} 0)">${R(-8,500,16,700,INK,0)}${R(-8,500,150,200,RED,9)}</g>`}).join('')}
+  ${[0,1,2,3,4,5,6].map(i=>man(((i*210-t*140+1500)%1500)-150,1400+(i%2)*120,.9+(i%2)*.2,t+i,{coat:i%2?TERRA:INK,walk:.5,spd:8})).join('')}
+  ${fl?C(520,900,160,YEL).replace('/>',' opacity=".8"/>')+R(0,0,1080,1920,YEL,0).replace('/>',' opacity=".18"/>'):''}${embers(t,12,OCRE)}</g>`}
+
+function cellScene(t,d){const p=t/d,q=Math.floor(t*12)%2?1:0,pages=Math.floor(p*9),ballot=ease((p-.62)/.25);
+ return `<g transform="${cam(p,1,1.12,20,-30,0,-10)}">${R(-20,-20,1120,2000,NIGHT2,0)}
+  ${[...Array(10)].map((_,r)=>[...Array(6)].map((_,c)=>R(-20+c*190+(r%2)*90,r*180,180,170,NIGHT,6)).join('')).join('')}
+  ${R(60,200,300,420,INK,12)}${PG('60,200 360,200 360,620 60,620',CEU,0,.0)}${R(84,224,252,372,CEU,0)}${[0,1,2].map(i=>R(84+i*84,224,10,372,INK,0)).join('')}
+  ${PG('84,596 336,596 840,1700 380,1700',YEL,0,.2)}${R(-20,1500,1120,500,INK,0)}
+  ${R(150,1300,800,40,TERRA,10)}${R(200,1340,60,260,TERRA,8)}${R(840,1340,60,260,TERRA,8)}
+  ${[...Array(pages)].map((_,i)=>R(240+i*8,1250-(i%3)*4,150,12,PAPER,6)).join('')}${R(240,1230,170,22,PAPER,6)}
+  <g transform="translate(560 ${1190+q*3})"><path d="M-260 400 L-240 -80 Q0 -200 240 -80 L260 400Z" fill="#3c3c46" ${sw(12)} transform="translate(0 20)"/>${face(0,-210,.5,{mood:'stern',look:-6})}
+   <path d="M120 -30 L${200+q*16} 70" ${sw(30)} fill="none"/><path d="M${200+q*16} 70 l30 -60" ${sw(7)} fill="none"/></g>
+  <g transform="translate(560 260) scale(${ballot})" opacity="${ballot}">${C(0,0,210,PAPER,12)}${R(-90,-20,180,150,OCRE,10)}${R(-50,-30,100,14,INK,0)}${R(-30,-110-40*(1-ballot),60,90,PAPER,6)}</g>
+  ${dust(t,10)}</g>`}
+
+function chart(t,d,o){const {years,vals,final,scale=50}=o,p=ease(t/(d*.75)),H=800,base=1130,x0=160;
+ const bars=years.map((yr,i)=>{const live=o.live&&i===years.length-1,v=live?lerp(vals[i]*0+2.6,vals[i],p):vals[i],h=Math.max(8,v/scale*H),x=x0+i*(o.w||400)+(o.off||0),w=300;
+  return `${R(x,base-h,w,h,live?RED:OCRE,12)}${TX(x+w/2,base-h-30,(v.toFixed(1)+'%').replace('.',','),live?120:96,live?RED:INK,'middle',`stroke="${INK}" stroke-width="10" paint-order="stroke"`)}${TX(x+w/2,base+110,yr,84,PAPER)}`}).join('');
+ return `${R(-20,-20,1120,2000,NIGHT,0)}${PG('-20,1380 1100,1380 1100,2000 -20,2000',NIGHT2,0)}${[0,10,20,30,40].map(v=>R(130,base-v/scale*H,890,6,GREY,0).replace('/>',' opacity=".5"/>')+TX(24,base-v/scale*H+14,v+'%',40,PAPER,'start')).join('')}${R(60,base,960,14,PAPER,0)}${bars}`}
+function chartLow(t,d){const p=t/d;return `<g transform="${cam(p,1,1.06,0,0,0,-20)}">${chart(t,d,{years:['1928'],vals:[2.6],off:260})}${[0,1,2].map(i=>man(150+i*90+Math.sin(t*3+i)*6,1090,.42,t+i,{coat:TERRA,walk:0})).join('')}${TX(540,300,'1928 · PARTIDO DELE',64,YEL)}</g>`}
+function chartHigh(t,d){const p=t/d;return `<g transform="${cam(p,1.05,1,0,0,-10,0)}">${chart(t,d,{years:['1928','1932'],vals:[2.6,37.3],live:true,w:440,off:20})}${TX(540,300,'1932 · MAIOR DO PARLAMENTO',56,YEL)}</g>`}
+
+function depressionScene(t,d){const p=t/d,n=Math.floor(ease(p/.85)*6000000).toLocaleString('pt-BR');
+ return `<g transform="${cam(p,1,1.1,20,-20,0,-20)}">${bands([GREY,'#97a3a4','#a9b2b0'],0,1180)}
+  ${R(40,420,520,780,INK,12)}${R(100,560,400,640,TERRA,0)}${[0,1,2,3].map(i=>R(120+i*100,640,70,520,INK,0)).join('')}${R(640,300,120,900,INK,10)}${R(800,420,110,780,INK,10)}${R(930,360,100,840,INK,10)}${R(60,330,120,90,MAR,8)}
+  ${R(-20,1180,1120,900,PAPER,0)}${PG('-20,1180 1100,1180 1100,1230 -20,1250',CEU,0,.5)}
+  ${[0,1,2,3,4,5,6,7].map(i=>man(((i*190-t*50)%1500+1500)%1500-180,1420+(i%3)*90,.75+(i%3)*.12,t+i,{coat:i%2?GREY:TERRA,hat:i%3==0?INK:null,walk:.35,spd:4,hunch:-10})).join('')}
+  ${snow(t,40,260,'#fff')}${R(60,1580,960,220,INK,0).replace('/>',' opacity=".8"/>')}${TX(540,1740,n,150,YEL,'middle',`stroke="${INK}" stroke-width="10" paint-order="stroke"`)}${TX(540,1640,'SEM EMPREGO',52,PAPER)}</g>`}
+
+function rallyScene(t,d){const p=t/d,beam=Math.sin(t*1.5)*180;
+ const words=[['PÃO',.1,RED],['TRABALHO',.38,OCRE],['UM CULPADO',.7,MAR]].map(([w,at,c])=>{const q=clamp((p-at)/.08);if(q<=0)return'';return `<g transform="translate(${at<.2?300:at<.5?690:540} ${at<.2?500:at<.5?390:270}) rotate(${at<.2?-6:at<.5?5:-3}) scale(${.4+.6*ease(q)+Math.sin(t*9)*.015})"><rect x="-${w.length*34}" y="-64" width="${w.length*68}" height="116" fill="${c}" ${sw(11)}/>${TX(0,28,w,76,PAPER)}</g>`}).join('');
+ return `<g transform="${cam(p,1,1.12,0,0,0,10)}">${bands([INK,NIGHT,DRED],0,1200)}${PG(`${280+beam},1300 ${360+beam},1300 ${760+beam*.5},0 ${520+beam*.5},0`,YEL,0,.13)}${PG(`${700-beam},1300 ${780-beam},1300 ${420-beam*.5},0 ${200-beam*.5},0`,YEL,0,.1)}
+  ${[0,1].map(i=>`<g transform="translate(${i?880:80} 120)">${R(0,0,120,780,RED,12)}${R(40,0,40,780,INK,0)}</g>`).join('')}
+  ${crowd(1560,14,t,{arms:true,spread:1100,s:1.3,seed:5,col:'#0e0a08'})}${crowd(1450,16,t,{arms:true,spread:1100,s:1,seed:1,col:INK})}
+  ${R(260,1150,560,520,TERRA,12)}${R(300,1190,480,50,OCRE,0)}
+  ${suitedBody(540,1010,.72,TERRA,RED)}${R(110,820,0,0,RED)}
+  ${face(540,800,.98,{mood:'shout',look:Math.sin(t*3)*8,rot:Math.sin(t*5)*2.5,blink:t%2.6<.1?1:0})}
+  <g transform="translate(${360+Math.sin(t*5)*20} ${1160+Math.sin(t*5)*14}) rotate(${-24+Math.sin(t*5)*10})">${R(-18,-150,36,170,TERRA,10)}${R(-14,-220,28,80,SKIN,10)}</g>
+  ${R(300,1180,480,30,INK,0).replace('/>',' opacity=".25"/>')}${words}${embers(t,8,YEL)}</g>`}
+
+function puppetScene(t,d){const p=t/d,cut=ease((p-.72)/.1),sway=Math.sin(t*3)*30*(1-cut);
+ const men=[250,540,830].map((x,i)=>`<g transform="translate(${x} 220)">${suitedBody(0,260,.5,'#2a2a34',INK)}${C(0,170,80,SKIN,12)}${R(-86,76,172,28,INK,0)}${R(-54,-30,108,110,INK,10)}${PG('-40,196 40,196 0,230',PAPER,0).replace('/>',' opacity="0"/>')}</g>`).join('');
+ const px=540+sway,py=1240+cut*320;
+ const strings=[250,540,830].map(x=>`<path d="M${x} 560 L${px+(x-540)*.12} ${py-190+cut*(-200)}" ${sw(5)} fill="none" opacity="${1-cut}"/>`).join('');
+ return `<g transform="${cam(p,1,1.08,0,0,0,-10)}">${bands([DRED,TERRA,'#8a3524'],0,1920)}${PG('0,1500 1080,1380 1080,1920 0,1920',INK,0,.35)}${R(120,540,840,26,INK,0)}${men}${strings}
+  <g transform="translate(${px} ${py}) rotate(${sway*.15})"><path d="M-60 200 L-70 -40 Q0 -90 70 -40 L60 200Z" fill="#3c3c46" ${sw(11)}/>${R(-70,200,60,120,INK,8)}${R(10,200,60,120,INK,8)}${face(0,-140,.46,{mood:cut>.5?'stern':'calm'})}</g>
+  ${cut>.2?`<g transform="translate(${px} ${py-260})"><path d="M0 0 q-30 80 -90 60 M0 0 q40 80 100 50" ${sw(5)} fill="none"/></g>`:''}${dust(t,10,OCRE)}</g>`}
+
+function nomeadoScene(t,d){const p=t/d,slide=ease(p/.25);
+ return `<g transform="${cam(p,1.08,1,0,0,-15,0)}">${R(-20,-20,1120,2000,NIGHT,0)}${R(40,60,1000,1500,TERRA,14)}${[0,1,2].map(i=>R(100+i*300,140,240,1000,OCRE,10).replace('/>',' opacity=".55"/>')).join('')}${R(-20,1480,1120,500,'#4a2c1c',0)}
+  ${R(100,1300,880,40,OCRE,10)}
+  ${suitedBody(780,1020,.62,INK,INK)}${PRES_HEAD(780,860,.9)}
+  <g transform="translate(${lerp(1100,0,slide)} 0)">${suitedBody(280,1060,.72,'#3c3c46',RED)}${face(280,880,1,{mood:'stern',look:12})}</g>
+  <path d="M470 1280 Q560 1260 640 1290" ${sw(26)} fill="none"/>${R(480,1240,160,110,PAPER,9).replace('/>',' transform="rotate(-6 560 1290)"/>')}
+  <g transform="translate(540 ${lerp(-300,230,ease((p-.1)/.2))}) rotate(-3)">${R(-250,-130,500,350,PAPER,14)}${R(-250,-130,500,110,RED,14)}${TX(0,-48,'JAN',78,PAPER)}${TX(0,120,'30',150,INK)}${TX(0,200,'1933',64,INK)}</g>
+  ${dust(t,10)}</g>`}
+
+function fireScene(t,d){const p=t/d,fl=i=>1+Math.sin(t*14+i*2.1)*.28;
+ const wins=[...Array(8)].map((_,i)=>{const x=190+i*95;return R(x,830,48,120,INK,6)+`<g transform="translate(${x+24} 950) scale(${fl(i)} ${fl(i+1)*1.2})"><path d="M-30 0 Q-34 -80 0 -150 Q34 -80 30 0Z" fill="${YEL}"/><path d="M-16 0 Q-18 -50 0 -90 Q18 -50 16 0Z" fill="${RED}"/></g>`}).join('');
+ return `<g transform="${cam(p,1,1.12,0,0,0,10)} ${shk(t,3)}">${bands([INK,DRED,RED,OCRE],0,1250)}${R(0,1250,1080,700,INK,0)}${PG('110,1250 110,760 970,760 970,1250',INK,0)}${R(110,760,860,490,'#2a2a34',12)}${PG('110,760 540,700 970,760',GREY,12)}
+  <path d="M290 760 Q290 430 540 400 Q790 430 790 760Z" fill="#33333f" ${sw(13)}/>${R(530,300,20,110,INK,0)}${PG('540,290 580,320 540,340',RED,6)}
+  ${[0,1,2,3].map(i=>R(250+i*190,1020,60,230,GREY,10)).join('')}${wins}
+  <g transform="translate(540 770)">${[0,1,2,3,4].map(i=>`<g transform="translate(${-200+i*100} ${Math.sin(i)*10}) scale(${fl(i+4)} ${fl(i)*1.4})"><path d="M-44 0 Q-48 -110 0 -200 Q48 -110 44 0Z" fill="${i%2?RED:YEL}"/></g>`).join('')}</g>
+  ${crowd(1700,12,t,{col:'#0e0a08',s:1.1,seed:9})}${embers(t,36,YEL)}${TX(540,340,'27 FEV 1933',64,PAPER).replace('<text','<text opacity=".9"')}</g>`}
+
+function leiScene(t,d){const p=t/d,stT=(p-.5)/.08,stS=stT<0?0:stT<1?2.6-1.6*ease(stT):1,sh=stT>0&&stT<1.5?Math.sin(t*70)*7*(1-stT/1.5):0;
+ return `<g transform="${cam(p,1,1.1,0,0,0,-20)} translate(${sh} 0)">${R(-20,-20,1120,2000,NIGHT,0)}${[...Array(4)].map((_,r)=>crowd(210+r*120,12,t,{col:r%2?INK:'#10161f',s:.7-r*.02,spread:1100,seed:r*11})).join('')}${R(-20,640,1120,1400,TERRA,0)}
+  ${PG('-20,640 1100,640 1100,700 -20,740',INK,0,.35)}
+  <g transform="translate(540 1130) rotate(-3)">${R(-380,-440,760,900,PAPER,14)}${TX(0,-330,'LEI DE',70,INK)}${TX(0,-250,'PLENOS PODERES',70,INK)}${[0,1,2,3,4].map(i=>R(-300,-190+i*54,600-(i%2)*80,14,INK,0).replace('/>',' opacity=".7"/>')).join('')}
+   <g transform="translate(110 230) rotate(-10) scale(${stS})" opacity="${stT<0?0:1}">${C(0,0,130,RED,13)}${C(0,0,98,'none').replace('fill="none"',`fill="none" stroke="${PAPER}" stroke-width="8"`)}${TX(0,22,'SIM',70,PAPER)}</g></g>
+  <g transform="translate(${900-(p>.3&&p<.5?(p-.3)*200:0)} ${1500-(p>.3?Math.min(.2,p-.3)*500:0)}) rotate(-35)">${R(-14,-260,28,260,INK,0)}${PG('-14,0 14,0 0,50',OCRE,6)}</g>${TX(540,560,'23 MAR 1933',64,PAPER)}${dust(t,10)}</g>`}
+
+function chairScene(t,d){const p=t/d,walk=ease((p-.3)/.55),rain=[...Array(30)].map((_,i)=>{const x=rnd(i)*340+120,y=((rnd(i+4)*1000+t*1200)%900)+160;return `<path d="M${x} ${y} l-10 60" stroke="${CEU}" stroke-width="5" opacity=".6"/>`}).join('');
+ return `<g transform="${cam(p,1,1.12,0,0,0,-20)}">${R(-20,-20,1120,2000,NIGHT2,0)}${R(100,100,360,860,INK,14)}${R(130,130,300,800,CEU,0).replace('/>',' opacity=".7"/>')}${rain}${R(280,130,10,800,INK,0)}${R(130,500,300,10,INK,0)}${R(-20,1260,1120,700,'#3a2418',0)}${PG('-20,1260 1100,1260 1100,1330 -20,1360',INK,0,.5)}
+  ${PG('760,1260 1080,1260 1080,1920 360,1920',YEL,0,.07)}
+  <g transform="translate(540 1280)">${R(-160,-520,320,520,TERRA,13)}${R(-200,-120,400,100,OCRE,13)}${R(-190,-20,60,340,TERRA,10)}${R(130,-20,60,340,TERRA,10)}${PG('-160,-520 160,-520 120,-400 -120,-400',INK,0,.6)}</g>
+  <path d="M470 780 L610 780 L660 1040 L640 1500 L610 1500 L610 1040" fill="${INK}" opacity="0"/>
+  <g transform="translate(${lerp(1250,700,walk)} 1560)">${PG('-60,40 260,60 360,420 -260,420',INK,0,.28*walk)}${man(0,0,1.6,t*(walk<1?1:.2),{coat:'#3c3c46',walk:walk<1?1:0,hunch:6,spd:7})}</g>
+  ${dust(t,12)}</g>`}
+
+function doorsScene(t,d){const p=t/d,close=ease((p-.18)/.65),gap=lerp(300,0,close);
+ return `<g transform="${cam(p,1,1.06,0,0,0,-10)}">${R(-20,-20,1120,2000,INK,0)}${PG(`${540-gap},0 ${540+gap},0 ${540+gap*2.4},1920 ${540-gap*2.4},1920`,YEL,0,.8)}${PG(`${540-gap},0 ${540+gap},0 ${540+gap*2.4},1920 ${540-gap*2.4},1920`,PAPER,0,.45)}
+  ${R(480,1500,120,18,PAPER,0).replace('/>',` opacity="${1-close}" transform="rotate(8 540 1500)"/>`)}
+  <g transform="translate(${-540+(540-gap)-(0)} 0)"></g>
+  ${R(-20,0,540-gap+20,1920,TERRA,14)}${R(540+gap,0,560,1920,TERRA,14)}
+  ${[0,1,2].map(i=>R(30+i*0,170+i*560,420-gap*0,420,DRED,10)).join('').replace(/x="30"/g,`x="${Math.min(60,540-gap-400)}"`)}
+  ${[0,1,2].map(i=>R(600+(gap),170+i*560,380,420,DRED,10)).join('')}
+  ${C(540-gap-60,980,26,YEL,9)}${C(540+gap+60,980,26,YEL,9)}
+  ${p>.8?R(0,0,1080,1920,INK,0).replace('/>',` opacity="${clamp((p-.8)/.2)*.6}"/>`):''}${dust(t,10)}</g>`}
+
+/* ---------- mapa de cenas ---------- */
+const SC={1:eyesScene,2:letterScene,3:(t,d)=>t>d*.6?trenchScene(t-d*.6,d*.4):streetScene(t,d),4:defeatScene,5:inflationScene,6:putschScene,7:cellScene,8:chartLow,9:depressionScene,10:rallyScene,11:chartHigh,12:puppetScene,13:nomeadoScene,14:fireScene,15:leiScene,16:chairScene,17:doorsScene};
+/* ---------- player ---------- */
+const stage=document.getElementById('stage'),world=document.getElementById('world'),turb=document.getElementById('turb'),capEl=document.getElementById('cap'),flashEl=document.getElementById('flash');
+function fit(){const s=Math.min(innerWidth/1080,innerHeight/1920);stage.style.transform=`scale(${s}) translate(-540px,-960px)`}
+addEventListener('resize',fit);fit();
+function render(t){
+  const FPS=TL.fps;t=Math.max(0,Math.min(t,TL.total-0.001));
+  const f=Math.floor(t*FPS);let S=TL.shots[0];for(const s of TL.shots)if(t>=s.s)S=s;
+  const ts=Math.floor((t-S.s)*FPS)/FPS,d=S.e-S.s;
+  turb.setAttribute('seed',(f%3)+1);
+  world.innerHTML=(SC[S.id]||SC[1])(ts,d);
+  const ch=S.chunks.find(c=>ts>=c.a&&ts<c.b);capEl.textContent=ch?ch.txt:'';
+  const pop=ch?Math.max(0,1-(ts-ch.a)/.2):0;capEl.style.transform=`scale(${1+.25*pop*pop})`;
+  flashEl.setAttribute('opacity',ts<2/FPS?(0.5-ts*FPS*.2):0);
+  if(S.id===TL.shots.length){const fade=clamp((t-(TL.total-1.2))/1.0);if(fade>0)flashEl.setAttribute('opacity',0);}
+  return S.id;
+}
+window.__render=render;
+render(0);
+document.getElementById('play').onclick=()=>{document.getElementById('ui').style.display='none';const t0=performance.now();let lf=-1;(function loop(now){const t=(now-t0)/1000,f=Math.floor(t*TL.fps);if(f!==lf){lf=f;render(t)}if(t<TL.total)requestAnimationFrame(loop)})(t0)};
+</script>
+</body>
+</html>
