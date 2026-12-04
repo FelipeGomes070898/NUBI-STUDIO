@@ -11,7 +11,7 @@ const DURS: [number, string][] = [[30, "30 s"], [60, "1 min"], [180, "3 min"], [
 export default async function NewVideo({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ topic?: string }> }) {
   const { id } = await params; const { topic } = await searchParams;
   const u = await requireUser(); const ch = ownedChannel(u.id, id); if (!ch) notFound();
-  const ai = listUsable("ai", u.id), img = listUsable("image", u.id), voice = listUsable("voice", u.id);
+  const ai = listUsable("ai", u.id), img = listUsable("image", u.id), voice = listUsable("voice", u.id), vid = listUsable("video", u.id);
   return (<div className="max-w-3xl"><h1 className="mb-2 text-2xl font-semibold">Estúdio de vídeo — {ch.name ?? "canal"}</h1>
     {!ai.length && <p className="mb-3 rounded-lg bg-warn/10 p-3 text-sm text-warn">Sem provedor de IA: <b>cole um roteiro</b> (renderizado sem IA) ou <Link className="underline" href="/settings/providers">configure um provedor</Link> para gerar por tema.</p>}
     {!img.some((p) => p.source !== "local") && <p className="mb-3 rounded-lg bg-warn/10 p-3 text-sm text-warn">Sem provedor de imagem de IA: as cenas usarão <b>fundos procedurais locais (FFmpeg)</b> com movimento — claramente rotulados como não-IA.</p>}
@@ -31,6 +31,14 @@ export default async function NewVideo({ params, searchParams }: { params: Promi
         <div><label className="label">Voz</label><select name="voice" className="input"><optgroup label="espeak-ng (local)">{LOCAL_VOICES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</optgroup><optgroup label="OpenAI">{OPENAI_VOICES.map((v) => <option key={v}>{v}</option>)}</optgroup></select></div>
         <div><label className="label">Velocidade</label><input name="speed" type="number" step="0.05" min="0.7" max="1.5" defaultValue="1" className="input" /></div>
         <div><label className="label">Estilo da voz</label><select name="voiceStyle" className="input">{VOICE_STYLES.map((s) => <option key={s}>{s}</option>)}</select></div></div>
+      <fieldset className="rounded-lg border border-white/10 p-3"><legend className="px-1 text-sm">Clipes de vídeo por IA (opcional, cobrado por segundo)</legend>
+        {vid.length ? <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+          <div><label className="label">Clipes (0 = nenhum)</label><input name="aiClips" type="number" min="0" max="12" defaultValue="0" className="input" /></div>
+          <div><label className="label">Resolução</label><select name="clipResolution" className="input"><option value="480P">480p · ~US$ 0,068/s</option><option value="720P">720p · ~US$ 0,14/s</option><option value="1080P">1080p · ~US$ 0,28/s</option></select></div>
+          <div><label className="label">Provedor</label><select name="videoProvider" className="input">{vid.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}</select></div>
+          <p className="col-span-2 self-end text-xs text-muted md:col-span-1">Cada clipe dura a cena (até 15 s). Ex.: 4 clipes × 10 s em 480p ≈ US$ 2,72. Valores de referência; confira o preço do seu provedor. Só as cenas-chave viram clipe; as demais usam imagem animada.</p></div>
+          : <p className="text-sm text-muted">Nenhum provedor de vídeo configurado. <Link className="underline" href="/settings/providers">Configure</Link> para gerar clipes; sem ele, o vídeo usa imagens animadas (FFmpeg).</p>}
+      </fieldset>
       <div className="flex flex-wrap gap-5 text-sm">
         <label className="flex items-center gap-2"><input type="checkbox" name="subtitles" defaultChecked />Legendas</label>
         <label className="flex items-center gap-2"><input type="checkbox" name="music" />Trilha ambiente sintetizada (original, sem direitos)</label>

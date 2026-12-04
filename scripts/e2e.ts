@@ -13,7 +13,7 @@ const check = (name: string, ok: boolean, detail = "") => { results.push([name, 
 
 async function main() {
   const S = await startStubs(); const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "e2e-"));
-  const env = { ...process.env, PORT: String(PORT), APP_SECRET: "e".repeat(40), APP_URL: BASE, DB_FILE: path.join(tmp, "e.db"), MEDIA_DIR: path.join(tmp, "media"), NODE_ENV: "production",
+  const env = { ...process.env, VIDEO_POLL_MS: "50", PORT: String(PORT), APP_SECRET: "e".repeat(40), APP_URL: BASE, DB_FILE: path.join(tmp, "e.db"), MEDIA_DIR: path.join(tmp, "media"), NODE_ENV: "production",
     GOOGLE_TOKEN_URL: `${S.url}/token`, GOOGLE_REVOKE_URL: `${S.url}/revoke`, GOOGLE_AUTH_URL: `${S.url}/auth`, YT_API_BASE: `${S.url}/yt`, YT_UPLOAD_BASE: `${S.url}/upload`, YT_ANALYTICS_BASE: `${S.url}/analytics`,
     UPLOAD_CHUNK_BYTES: String(256 * 1024), UPLOAD_RETRY_BASE_MS: "5", PROCESS_POLLS: "10", GOOGLE_CLIENT_ID: "", GOOGLE_CLIENT_SECRET: "", ANTHROPIC_API_KEY: "", OPENAI_API_KEY: "" };
   const srv = spawn("node", ["node_modules/next/dist/bin/next", "start", "-p", String(PORT), "-H", "127.0.0.1"], { env, stdio: "pipe", detached: true });
@@ -94,6 +94,15 @@ async function main() {
     const t10 = await body(); check("10d. vídeo por tema: pesquisa→roteiro→cenas→imagens IA→voz→render 1080×1920", r2 && /1080×1920/.test(t10), r2 ? "" : t10.slice(0, 400));
     check("10e. metadados SEO e conformidade com análise por IA", /Buracos Negros Explicados/.test(await page.inputValue("[name=title]")) && /local \+ IA/.test(t10) && /divulgação de IA/.test(t10));
     check("10f. imagens vieram do provedor de IA (stub), não do fallback", S.state.imgCalls >= 2 && !/fundos procedurais locais/.test(t10), `imgCalls=${S.state.imgCalls}`);
+    // 10g) vídeo por IA (stub DashScope): configurar na UI e gerar com 2 clipes
+    await page.goto(BASE + "/settings/providers");
+    const vf = page.locator("section:has-text('Vídeo generativo') form").filter({ has: page.locator("[name=provider][value=dashscope]") }).first();
+    await vf.locator("[name=name]").fill("APIPROMAX"); await vf.locator("[name=baseUrl]").fill(S.url + "/ds"); await vf.locator("[name=apiKey]").fill("sk-ds-good"); await vf.locator("button:has-text('Salvar')").click(); await page.waitForSelector("text=Provedor salvo");
+    await page.locator("section:has-text('Vídeo generativo') form").filter({ has: page.locator("button:has-text('Testar conexão')") }).first().locator("button:has-text('Testar conexão')").click(); await page.waitForSelector("text=Conexão OK (dashscope)");
+    await page.goto(`${BASE}/channels/${ch2}/videos/new`); await page.fill("[name=topic]", "Vídeo com clipes de IA"); await page.selectOption("[name=duration]", "30"); await page.selectOption("[name=fps]", "24"); await page.fill("[name=aiClips]", "2");
+    await page.click("button:has-text('Gerar vídeo completo')"); await page.waitForURL(/videos\/[0-9a-f-]{36}/);
+    let r3 = false; for (let i = 0; i < 240 && !r3; i++) { await page.waitForTimeout(1000); if (await page.locator("video").count()) r3 = true; else if (/Falhou:/.test(await body())) break; if (i % 3 === 0) await page.reload(); }
+    check("10g. vídeo com 2 clipes de IA (DashScope stub): tarefas criadas, clipes baixados, MP4 final válido", r3 && S.state.ds.created === 2, `created=${S.state.ds?.created} ${r3 ? "" : (await body()).slice(0, 300)}`);
     // 11) desconectar
     await page.goto(chUrl); await page.click("button:has-text('Desconectar')"); await page.waitForSelector("text=Conta desconectada"); check("11. desconectar: revoga e remove vínculo", S.state.revokeCalled === true && /Conectar conta Google/.test(await body()));
     // 12) erros de JS

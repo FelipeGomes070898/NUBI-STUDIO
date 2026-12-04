@@ -7,6 +7,7 @@ import { resolve } from "./providers/registry";
 import { NO_LLM_FIX } from "./providers/llm";
 import { generateImage, orientationOf } from "./providers/image";
 import { synthesize } from "./providers/voice";
+import { generateClip } from "./providers/video";
 import { FORMATS, renderVideo, validateMp4, type RenderScene } from "./render";
 import { makeThumbnails } from "./thumbs";
 import { registerAsset, workDir, assetFile, getAsset } from "./storage";
@@ -17,10 +18,12 @@ import type { ChannelRow } from "./auth";
 export type VideoOptions = {
   language: string; aspect: "16:9" | "9:16" | "1:1"; fps: 24 | 30 | 60; durationSec: number; visualStyle: string;
   voiceProvider?: string; voice: string; speed: number; voiceStyle: string; subtitles: boolean; music: "none" | "ambient"; sfx: boolean; imageProvider?: string; aiProvider?: string;
+  /** Clipes de vídeo por IA (opcional; 0 = nenhum). Gera só nas cenas-chave, para controlar custo. */
+  aiClips?: number; clipResolution?: "480P" | "720P" | "1080P"; videoProvider?: string;
 };
 export const STAGES: [string, string][] = [
   ["researching", "Pesquisando"], ["writing_script", "Escrevendo roteiro"], ["planning", "Planejando cenas"], ["generating_images", "Gerando imagens"],
-  ["generating_narration", "Gerando narração"], ["building_scenes", "Montando cenas"], ["rendering", "Renderizando vídeo"], ["validating", "Validando MP4"],
+  ["generating_narration", "Gerando narração"], ["generating_clips", "Gerando clipes de vídeo por IA"], ["building_scenes", "Montando cenas"], ["rendering", "Renderizando vídeo"], ["validating", "Validando MP4"],
   ["thumbnails", "Gerando miniaturas"], ["compliance", "Relatório de conformidade"], ["completed", "Concluído"],
 ];
 export const STYLES = ["Cinematográfico", "Fotorrealista", "Documentário", "Animação 2D", "Animação 3D", "Visualização científica", "Minimalista"];
@@ -150,12 +153,32 @@ async function runJob(jobId: string, videoId: string) {
       setStage(jobId, videoId, "generating_narration", ++done / scenes.length);
     });
 
+    // 5b) Clipes de vídeo por IA (opcional; só nas cenas-chave, duração conhecida pela narração real)
+    setStage(jobId, videoId, "generating_clips");
+    scenes = loadScenes();
+    const nClips = Math.max(0, Math.min(scenes.length, Math.floor(o.aiClips ?? 0)));
+    if (nClips > 0) {
+      const picks = new Set(Array.from({ length: nClips }, (_, k) => Math.min(scenes.length - 1, Math.floor((k * scenes.length) / nClips))));
+      done = 0;
+      await pool(scenes.filter((_, i) => picks.has(i)), 2, async (s) => {
+        if (s.video_asset_id && getAsset(s.video_asset_id)) { done++; return; }
+        const secs = (getAsset(s.audio_asset_id)?.duration ?? 5) + 1;
+        const out = path.join(dir, `clip_ai_${s.n}.mp4`);
+        const prompt = `${s.video_prompt || s.image_prompt}. Style: ${o.visualStyle}. No text, no watermarks.`;
+        const r = await generateClip({ userId, channelId: ch.id, prompt, durationSec: secs, resolution: o.clipResolution ?? "480P", aspect: o.aspect, out, provider: o.videoProvider,
+          taskId: s.video_task_id, onTask: (t) => db().prepare("UPDATE scenes SET video_task_id=? WHERE id=?").run(t, s.id) });
+        const id = registerAsset({ userId, channelId: ch.id, videoId, kind: "scene_clip", file: r.file, source: `ai:${r.model}`, meta: { scene: s.n, prompt, seconds: r.seconds, taskId: r.taskId } });
+        db().prepare("UPDATE scenes SET video_asset_id=? WHERE id=?").run(id, s.id);
+        setStage(jobId, videoId, "generating_clips", ++done / nClips);
+      });
+    }
+
     // 6) Montagem (timeline com durações reais do áudio)
     setStage(jobId, videoId, "building_scenes");
     scenes = loadScenes(); // reler: os ids dos assets foram gravados nos estágios anteriores
     const rs: RenderScene[] = scenes.map((s, i) => {
       const a = getAsset(s.audio_asset_id)!;
-      return { n: s.n, narration: s.narration, imageFile: assetFile(s.image_asset_id!), audioFile: assetFile(a.id), audioDur: a.duration ?? 3, overlay: s.overlays ?? "", transition: s.transition ?? "" } as RenderScene;
+      return { n: s.n, narration: s.narration, imageFile: assetFile(s.image_asset_id!), videoFile: s.video_asset_id && getAsset(s.video_asset_id) ? assetFile(s.video_asset_id) : undefined, audioFile: assetFile(a.id), audioDur: a.duration ?? 3, overlay: s.overlays ?? "", transition: s.transition ?? "" } as RenderScene;
     });
 
     // 7) Render
@@ -209,7 +232,7 @@ async function runJob(jobId: string, videoId: string) {
   }
 }
 
-type SceneRow = { id: string; n: number; narration: string; image_prompt: string; overlays: string | null; transition: string | null; image_asset_id: string | null; audio_asset_id: string | null };
+type SceneRow = { id: string; n: number; narration: string; image_prompt: string; overlays: string | null; transition: string | null; image_asset_id: string | null; audio_asset_id: string | null; video_prompt: string | null; video_asset_id: string | null; video_task_id: string | null };
 
 export function basicMetadata(topic: string, script: string): Metadata {
   return { title: topic.slice(0, 100), altTitles: [], description: `${script.slice(0, 280).trim()}…\n\nVídeo produzido com apoio de ferramentas de IA (narração/visuais sintéticos).`,

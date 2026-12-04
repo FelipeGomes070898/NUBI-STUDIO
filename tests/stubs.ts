@@ -9,9 +9,11 @@ export type Ctl = { port: number; url: string; close: () => Promise<void>; state
 
 export async function startStubs(): Promise<Ctl> {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "stub-"));
-  const png = path.join(tmp, "i.png"), mp3 = path.join(tmp, "a.mp3");
+  const png = path.join(tmp, "i.png"), mp3 = path.join(tmp, "a.mp3"), clipMp4 = path.join(tmp, "clip.mp4");
   execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "gradients=s=1536x1024:c0=0x203060:c1=0x802060:seed=3", "-frames:v", "1", png]);
   execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "sine=f=220:d=2", "-c:a", "libmp3lame", mp3]);
+  execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "testsrc=s=640x360:r=24:d=3", "-pix_fmt", "yuv420p", "-c:v", "libx264", clipMp4]); // clipe real de 3 s (conteúdo de teste)
+  const S_URL = () => `http://127.0.0.1:${(server.address() as { port: number }).port}`;
   const calls: string[] = [];
   const state: Record<string, any> = { tokens: new Set(["AT1"]), refreshCount: 0, revoked: false, sessions: {} as Record<string, { received: number; total: number; meta: any }>, failOnce: false, failed: false,
     forcePrivate: false, noChannel: false, thumbForbidden: false, processedAfter: 2, polls: 0, videos: {} as Record<string, any>, channelPut: null, bannerUrl: null, expireFirstToken: false, llmCalls: 0, uploadMeta: null, rejectToken: false };
@@ -68,6 +70,26 @@ export async function startStubs(): Promise<Ctl> {
       return json(200, { items });
     }
     if (p === "/yt/videos" && req.method === "PUT") { if (!authed()) return; const b = JSON.parse(raw.toString()); if (!state.videos[b.id]) return json(404, {}); state.videos[b.id].status = { ...state.videos[b.id].status, ...b.status }; if (!("publishAt" in b.status)) delete state.videos[b.id].status.publishAt; state.lastUpdate = b; return json(200, {}); }
+    // ---- Vídeo por IA (protocolo DashScope assíncrono, como gateways que o repassam)
+    if (p.startsWith("/ds/")) {
+      state.ds = state.ds ?? { created: 0, polls: 0, ratios: [] as string[], tasks: {} as Record<string, any> };
+      if (p === "/ds/files/clip.mp4") { res.writeHead(200, { "content-type": "video/mp4" }); return res.end(fs.readFileSync(clipMp4)); }
+      if (bearer !== "sk-ds-good") return json(401, { code: "InvalidApiKey", message: "Invalid API-key provided." });
+      if (p === "/ds/api/v1/services/aigc/video-generation/video-synthesis" && req.method === "POST") {
+        if (req.headers["x-dashscope-async"] !== "enable") return json(403, { code: "AccessDenied", message: "current user api does not support synchronous calls" });
+        const b = JSON.parse(raw.toString()); state.ds.ratios.push(b.parameters.ratio);
+        if (b.parameters.ratio === "9:16") return json(400, { code: "InvalidParameter", message: "ratio must be adaptive" });
+        if (state.ds.failPrompt && b.input.prompt.includes(state.ds.failPrompt)) { const id = "TF" + ++state.ds.created; state.ds.tasks[id] = { fail: true }; return json(200, { output: { task_id: id, task_status: "PENDING" } }); }
+        const id = "T" + ++state.ds.created; state.ds.tasks[id] = { polls: 0, model: b.model, dur: b.parameters.duration, res: b.parameters.resolution }; return json(200, { output: { task_id: id, task_status: "PENDING" }, request_id: "r" });
+      }
+      if (p.startsWith("/ds/api/v1/tasks/")) {
+        const id = p.split("/").pop()!; const t = state.ds.tasks[id]; if (!t) return json(404, { code: "InvalidParameter", message: "task not found" });
+        state.ds.polls++; t.polls++;
+        if (t.fail) return json(200, { output: { task_id: id, task_status: "FAILED", code: "DataInspectionFailed", message: "content blocked by moderation" } });
+        if (t.polls < 2) return json(200, { output: { task_id: id, task_status: "RUNNING" } });
+        return json(200, { output: { task_id: id, task_status: "SUCCEEDED", video_url: `${S_URL()}/ds/files/clip.mp4` }, usage: { video_duration: t.dur } });
+      }
+    }
     // ---- Gateway de terceiros (imita quirks: sem response_format/size, exige max_tokens)
     if (p.startsWith("/gw/v1/")) {
       const g = p.slice(6); if (bearer !== "sk-gw-good") return json(401, { error: { message: "gateway: invalid token" } });

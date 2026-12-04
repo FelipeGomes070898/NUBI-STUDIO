@@ -109,6 +109,8 @@ function migrate(db: DatabaseSync) {
       status TEXT NOT NULL DEFAULT 'untested', last_ok_at TEXT, last_error TEXT, updated_at TEXT NOT NULL, UNIQUE(user_id, provider));`);
   }
   addCol(db, "channels", "youtube_account_id", "TEXT REFERENCES youtube_accounts(id) ON DELETE SET NULL");
+  addCol(db, "scenes", "video_asset_id", "TEXT");
+  addCol(db, "scenes", "video_task_id", "TEXT");
   addCol(db, "videos", "options_json", "TEXT");
   addCol(db, "videos", "stage", "TEXT");
   addCol(db, "videos", "final_asset_id", "TEXT");

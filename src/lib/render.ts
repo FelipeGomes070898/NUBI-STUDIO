@@ -14,7 +14,7 @@ export const FORMATS: Record<string, { w: number; h: number; label: string }> = 
 };
 export const TRANSITION_T = 0.5; // duração do crossfade, também usada como respiro antes/depois da fala
 
-export type RenderScene = { n: number; narration: string; imageFile: string; audioFile: string; audioDur: number; overlay: string; transition: string };
+export type RenderScene = { n: number; narration: string; imageFile: string; videoFile?: string; audioFile: string; audioDur: number; overlay: string; transition: string };
 export type RenderOpts = {
   dir: string; w: number; h: number; fps: number; title: string; subtitles: boolean; music: "none" | "ambient"; sfx: boolean;
   accent: string; onProgress?: (fraction: number, label: string) => void;
@@ -103,7 +103,11 @@ async function renderSceneClip(i: number, s: RenderScene, o: RenderOpts, dur: nu
   const out = `clip_${i}.mp4`;
   const N = Math.ceil(dur * o.fps);
   const mv = MOVES[i % MOVES.length](N);
-  const chain = [`[0:v]scale=${o.w * 2}:${o.h * 2}:force_original_aspect_ratio=increase,crop=${o.w * 2}:${o.h * 2}`,
+  const chain = s.videoFile
+    // clipe gerado por IA: enquadra no formato final e, se for mais curto que a cena, congela o último quadro
+    ? [`[0:v]scale=${o.w}:${o.h}:force_original_aspect_ratio=increase,crop=${o.w}:${o.h}`, `fps=${o.fps}`, `tpad=stop_mode=clone:stop_duration=${dur.toFixed(2)}`,
+      `trim=duration=${dur.toFixed(2)}`, "setpts=PTS-STARTPTS", "setsar=1,format=yuv420p"].join(",")
+    : [`[0:v]scale=${o.w * 2}:${o.h * 2}:force_original_aspect_ratio=increase,crop=${o.w * 2}:${o.h * 2}`,
     `zoompan=z='${mv.z}':x='${mv.x}':y='${mv.y}':d=${N}:s=${o.w}x${o.h}:fps=${o.fps}`, "setsar=1,format=yuv420p"].join(",");
   let g = `${chain}[bg]`;
   let last = "bg";
@@ -117,7 +121,7 @@ async function renderSceneClip(i: number, s: RenderScene, o: RenderOpts, dur: nu
   }
   const bar = Math.max(6, Math.round(o.h * 0.006));
   g += `;color=c=${o.accent.replace("#", "0x")}:s=${o.w}x${bar}:r=${o.fps}:d=${dur.toFixed(2)}[bar];[${last}][bar]overlay=x='-w+w*t/${dur.toFixed(2)}':y=${o.h - bar}:shortest=1[v]`;
-  await ffmpeg(["-i", s.imageFile, "-filter_complex", g, "-map", "[v]", "-t", dur.toFixed(2), "-an", "-r", String(o.fps),
+  await ffmpeg(["-i", s.videoFile ?? s.imageFile, "-filter_complex", g, "-map", "[v]", "-t", dur.toFixed(2), "-an", "-r", String(o.fps),
     "-c:v", "libx264", "-preset", "veryfast", "-crf", "19", "-pix_fmt", "yuv420p", out], { cwd: o.dir });
   return out;
 }

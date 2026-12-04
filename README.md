@@ -37,3 +37,13 @@ Em **Configurações → Provedores de IA**, os cartões "Gateway de terceiros (
 3. Chamadas: `/chat/completions`, `/images/generations`, `/audio/speech`. Se o gateway recusar `response_format` ou `size`, o sistema repete sem esses campos.
 
 Limites: vídeo generativo (Veo) **não** passa pelo protocolo OpenAI e não está implementado. A chave de um gateway não funciona no cartão "Google" nativo (`AIza…`). Testado apenas contra um stub local do protocolo, não contra o APIPROMAX real.
+
+## Vídeo por IA (Wan 3.0 / DashScope, direto ou via gateway)
+
+Em **Configurações → Provedores de IA → Vídeo generativo**: nome, **URL base** (só o host, ex. `https://ap-southeast-1.maas.qwencloudapi.com` ou a do seu gateway — sem `/api/v1/...`), **chave** e **modelo** (`wan3.0-video-prime`).
+
+- Protocolo DashScope assíncrono: `POST {base}/api/v1/services/aigc/video-generation/video-synthesis` (header `X-DashScope-Async: enable`) → `GET {base}/api/v1/tasks/{task_id}` até `SUCCEEDED` → download do `video_url`. O caminho completo da sua tela estava cortado; usei o padrão público do DashScope — **confirme com a documentação do seu gateway**.
+- Na tela **Novo vídeo**, "Clipes de vídeo por IA" (0 = nenhum, máx. 12) escolhe quantas cenas-chave viram clipe; as demais usam imagem animada. Nada é gerado sem você pedir.
+- Custo de referência (da tela do modelo): US$ 0,068/s (480p), 0,14/s (720p), 0,28/s (1080p). Ex.: 4 clipes × 10 s em 480p ≈ US$ 2,72.
+- Retomada: o `task_id` é salvo; se o job cair, a tarefa é retomada sem criar (nem cobrar) outra. A chave nunca é enviada ao host do arquivo de vídeo.
+- "Testar conexão" só confere URL/autenticação (não gera vídeo, não gasta créditos). Testado apenas contra um stub local do protocolo.

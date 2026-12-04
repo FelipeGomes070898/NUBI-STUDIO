@@ -31,6 +31,7 @@ Next.js 15 (App Router, server actions) · TypeScript · Tailwind 3 · SQLite vi
 | `src/lib/providers/registry.ts` | Catálogo/resolução de provedores (ai, image, voice, video): banco → env → local |
 | `providers/llm.ts` | Anthropic e OpenAI, retry, `generateJSON`, `testLLM` |
 | `providers/url.ts` | `apiUrl(base, path)`: evita `/v1` duplicado em bases de gateway |
+| `providers/video.ts` | Vídeo por IA (DashScope/Wan assíncrono): `generateClip` (retomável por `task_id`), `testVideo` sem custo |
 | `providers/image.ts` | OpenAI Images + gráficos locais FFmpeg (fallback não-IA) |
 | `providers/voice.ts` | OpenAI TTS + espeak-ng |
 | `src/lib/ai-tasks.ts` | Prompts: identidade, pesquisa, roteiro, cenas, SEO, análise de políticas; `splitScript` |
@@ -57,22 +58,22 @@ Variáveis: `APP_SECRET`, `APP_URL`, `MEDIA_DIR`, `DB_FILE`, `GOOGLE_CLIENT_ID`,
 
 ## Testes
 ```bash
-npm test             # 36 testes (unit + integração contra stubs locais)
+npm test             # 38 testes (unit + integração contra stubs locais)
 npm run test:render  # tsx scripts/render-smoke.ts [16:9|9:16|1:1] [24|30|60] — FFmpeg e voz reais
-npm run test:e2e     # Playwright sobre servidor de produção + stubs (30 verificações)
+npm run test:e2e     # Playwright sobre servidor de produção + stubs (31 verificações)
 tsx scripts/shots.ts # capturas de tela (saída em /tmp/claude-0/shots)
 ```
 **Atenção:** Google/OpenAI/Anthropic foram testados só contra **stubs locais** (`tests/stubs.ts`) que imitam os protocolos. Isso valida o código, **não** substitui teste com credenciais reais. Ao rodar `next build`, `scripts/` e `tests/` ficam fora do tsconfig. Mate servidores residuais (`pkill -f next-server`) antes de reexecutar o E2E.
 
 ## Gateway de terceiros
-Provedor `gateway` (ai/image/voice) no `CATALOG`: nome + URL base + chave + modelo informados pelo usuário (nada hardcoded); "Listar modelos" (`syncModelsForm`) usa `GET /models`; fallback sem `response_format`/`size` em HTTP 400. Vídeo (Veo) via gateway não implementado. Testes: stub `/gw/v1/*`.
+Provedor `gateway` (ai/image/voice) no `CATALOG`: nome + URL base + chave + modelo informados pelo usuário (nada hardcoded); "Listar modelos" (`syncModelsForm`) usa `GET /models`; fallback sem `response_format`/`size` em HTTP 400. Vídeo (Veo) via gateway não implementado; vídeo Wan/DashScope implementado (`providers/video.ts`, etapa `generating_clips`, opção `aiClips`). Testes: stub `/gw/v1/*`.
 
 ## Estado (honesto)
 **Funciona (testado localmente):** auth, projetos, identidade por IA, OAuth/refresh/revogação, upload resumável com queda injetada, agendar/reagendar/cancelar/sincronizar, render MP4 (3 formatos, 24/30/60 fps, validado), voz local, miniaturas, metadados editáveis, conformidade, provedores com teste de conexão, erros padronizados.
 
 **Nunca testado com serviços reais:** login do Google, identificação do canal, upload/publicação pública, texto/imagem/voz de OpenAI/Anthropic.
 
-**Não implementado:** provedor de vídeo por IA, pesquisa web com fontes reais, S3/GCS, PostgreSQL, fila externa, Analytics avançado (retenção, CTR, tráfego), galeria de mídia, seletor de qualidade de imagem, estimativa de custo em dólares (só tokens), tradução/legendas no YouTube.
+**Não implementado:** pesquisa web com fontes reais, S3/GCS, PostgreSQL, fila externa, Analytics avançado (retenção, CTR, tráfego), galeria de mídia, seletor de qualidade de imagem, estimativa de custo em dólares (só tokens), tradução/legendas no YouTube.
 
 ## Restrições do YouTube a lembrar
 - Projetos de API não verificados: uploads ficam **privados** até a auditoria (o app detecta e informa).

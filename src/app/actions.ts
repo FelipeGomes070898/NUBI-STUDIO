@@ -16,6 +16,7 @@ import { apiUrl } from "@/lib/providers/url";
 import { testLLM } from "@/lib/providers/llm";
 import { testImage, generateImage } from "@/lib/providers/image";
 import { testVoice } from "@/lib/providers/voice";
+import { testVideo } from "@/lib/providers/video";
 import { startRenderJob, type VideoOptions } from "@/lib/pipeline";
 import { startPublish, retryPublish, syncPosts, reschedule } from "@/lib/upload";
 import { workDir, registerAsset, assetFile } from "@/lib/storage";
@@ -183,7 +184,7 @@ export async function removeProviderForm(f: FormData) {
 export async function testProviderForm(f: FormData) {
   const user = await requireUser(); const kind = str(f, "kind") as Kind, p = str(f, "provider");
   try {
-    const r = kind === "ai" ? await testLLM(user.id, p) : kind === "image" ? await testImage(user.id, p) : kind === "voice" ? await testVoice(user.id, p) : (() => { throw notConfigured("Vídeo", "Testar", [], "Nenhum provedor de vídeo implementado."); })();
+    const r = kind === "ai" ? await testLLM(user.id, p) : kind === "image" ? await testImage(user.id, p) : kind === "voice" ? await testVoice(user.id, p) : await testVideo(user.id, p);
     back("/settings/providers", undefined, `Conexão OK (${p}) — ${JSON.stringify(r)}`);
   } catch (e) { if (e instanceof Error && e.message === "NEXT_REDIRECT") throw e; back("/settings/providers", toView(e, { what: `Testar provedor ${p}`, integration: `Provedor ${p}`, userId: user.id })); }
 }
@@ -198,7 +199,9 @@ export async function createVideo(_: FormState, f: FormData): Promise<FormState>
   const dur = Math.max(10, Math.min(3600, Number(str(f, "duration")) || 60));
   const o: VideoOptions = { language: str(f, "language") || ch.language, aspect, fps: ([24, 30, 60].includes(Number(str(f, "fps"))) ? Number(str(f, "fps")) : 30) as 24 | 30 | 60, durationSec: dur,
     visualStyle: str(f, "style") || "Cinematográfico", voiceProvider: str(f, "voiceProvider") || undefined, voice: str(f, "voice") || "m1", speed: Math.min(1.5, Math.max(0.7, Number(str(f, "speed")) || 1)),
-    voiceStyle: str(f, "voiceStyle") || "documentário", subtitles: f.get("subtitles") === "on", music: f.get("music") === "on" ? "ambient" : "none", sfx: f.get("sfx") === "on", imageProvider: str(f, "imageProvider") || undefined };
+    voiceStyle: str(f, "voiceStyle") || "documentário", subtitles: f.get("subtitles") === "on", music: f.get("music") === "on" ? "ambient" : "none", sfx: f.get("sfx") === "on", imageProvider: str(f, "imageProvider") || undefined,
+    aiClips: Math.max(0, Math.min(12, Math.floor(Number(str(f, "aiClips")) || 0))), clipResolution: (["480P", "720P", "1080P"].includes(str(f, "clipResolution")) ? str(f, "clipResolution") : "480P") as "480P" | "720P" | "1080P", videoProvider: str(f, "videoProvider") || undefined };
+  if ((o.aiClips ?? 0) > 0 && !resolve("video", user.id, o.videoProvider, true)) return fail(notConfigured("Vídeo por IA", "Gerar clipes de vídeo", ["provedor de vídeo"], "Configure em Configurações → Provedores de IA → Vídeo generativo, ou deixe \"Clipes de vídeo por IA\" em 0."), "Gerar vídeo", "Vídeo por IA", user.id, ch.id);
   if (!script && !resolve("ai", user.id)) return fail(notConfigured("IA", "Escrever o roteiro", ["ANTHROPIC_API_KEY ou OPENAI_API_KEY"], "Configure um provedor em Configurações → Provedores de IA, ou cole um roteiro próprio para renderizar sem IA."), "Gerar vídeo por tema", "IA", user.id, ch.id);
   const id = uid();
   db().prepare("INSERT INTO videos(id,channel_id,topic,mode,duration_sec,aspect,script,options_json,status,stage,created_at) VALUES(?,?,?,?,?,?,?,?,'QUEUED','researching',?)")

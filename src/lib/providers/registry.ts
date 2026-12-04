@@ -26,7 +26,10 @@ export const CATALOG: Record<Kind, CatalogItem[]> = {
     { id: "local", label: "espeak-ng (voz local, robótica)", needsKey: false, defaultModel: "espeak-ng", models: ["espeak-ng"], local: true,
       note: "Voz sintética real, mas robótica. Para narração profissional configure OpenAI TTS." },
   ],
-  video: [],
+  video: [
+    { id: "dashscope", label: "Wan / DashScope (vídeo por IA, assíncrono)", needsKey: true, defaultModel: "wan3.0-video-prime", models: ["wan3.0-video-prime"], custom: true,
+      note: "Protocolo DashScope: informe a URL base do endpoint (ex.: https://ap-southeast-1.maas.qwencloudapi.com, ou a do seu gateway — sem o caminho /api/v1/...), a chave e o modelo. Cada clipe é cobrado por segundo (referência: US$ 0,068/s em 480p, 0,14 em 720p, 0,28 em 1080p)." },
+  ],
 };
 
 export type Resolved = { id: string; label: string; apiKey: string | null; model: string; baseUrl: string | null; options: Record<string, unknown>; source: "db" | "env" | "local" };

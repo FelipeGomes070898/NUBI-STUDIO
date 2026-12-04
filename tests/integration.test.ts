@@ -223,4 +223,38 @@ test("Gateway de terceiros: texto/imagem/voz via URL base própria, fallbacks de
   const a = await voice.synthesize({ userId: "u1", text: "Teste", language: "pt-BR", voice: "alloy", speed: 1, style: "neutra", out: path.join(tmp, "gw.mp3"), provider: "gateway" }); assert.ok(a.duration > 1);
   reg.setModels("ai", "u1", "gateway", ["a", "b"]); assert.deepEqual(JSON.parse(reg.providerRows("ai", "u1").find((x) => x.provider === "gateway")!.options_json!).models, ["a", "b"]);
 });
+test("Vídeo por IA (DashScope assíncrono): cria tarefa, consulta, baixa clipe real, recua de proporção, retoma tarefa e reporta falha", async () => {
+  const { reg, st } = await L(); const vid = await import("../src/lib/providers/video.ts"); const base = `${S.url}/ds`;
+  process.env.VIDEO_POLL_MS = "5";
+  assert.equal(vid.videoBase("https://h.example.com/api/v1/services/x/"), "https://h.example.com");
+  await assert.rejects(() => vid.generateClip({ userId: "u1", prompt: "x", durationSec: 5, resolution: "480P", aspect: "16:9", out: path.join(tmp, "n.mp4") }), /configurad|provedor/i);
+  assert.throws(() => reg.saveProvider("video", "u1", { provider: "dashscope", apiKey: "sk-ds-good", model: "wan3.0-video-prime" }), /URL base/);
+  reg.saveProvider("video", "u1", { provider: "dashscope", name: "APIPROMAX", apiKey: "sk-ds-good", baseUrl: `${base}/api/v1/`, model: "wan3.0-video-prime" });
+  assert.match(JSON.stringify((await vid.testVideo("u1", "dashscope"))), /Autenticação aceita/);
+  const out = path.join(tmp, "c1.mp4");
+  const r = await vid.generateClip({ userId: "u1", prompt: "gato no telhado", durationSec: 40, resolution: "480P", aspect: "9:16", out });
+  assert.equal(r.model, "wan3.0-video-prime"); assert.ok(fs.statSync(out).size > 1000); assert.ok(st.probe(out).duration! > 2);
+  assert.deepEqual(S.state.ds.ratios.slice(-2), ["9:16", "adaptive"], "recua para adaptive quando 9:16 é recusado");
+  assert.equal(S.state.ds.tasks[r.taskId].dur, 15, "duração limitada ao máximo");
+  const before = S.state.ds.created; let seen = "";
+  await vid.generateClip({ userId: "u1", prompt: "x", durationSec: 5, resolution: "480P", aspect: "16:9", out: path.join(tmp, "c2.mp4"), taskId: r.taskId, onTask: (t: string) => { seen = t; } });
+  assert.equal(S.state.ds.created, before, "retomada não cria nova tarefa (sem nova cobrança)"); assert.equal(seen, "");
+  S.state.ds.failPrompt = "BLOQUEAR";
+  await assert.rejects(() => vid.generateClip({ userId: "u1", prompt: "BLOQUEAR isto", durationSec: 5, resolution: "480P", aspect: "16:9", out: path.join(tmp, "c3.mp4") }),
+    (e: any) => /DataInspectionFailed/.test(e.view.why) && /moderation/.test(e.view.why));
+  assert.ok(!fs.existsSync(path.join(tmp, "c3.mp4")));
+  reg.saveProvider("video", "u1", { provider: "dashscope", apiKey: "sk-ds-bad", baseUrl: base, model: "m" });
+  await assert.rejects(() => vid.testVideo("u1", "dashscope"), (e: any) => /HTTP 401/.test(e.view.why));
+});
+test("Render: cena com clipe de IA entra na timeline e o MP4 final é válido", async () => {
+  const { render } = { render: await import("../src/lib/render.ts") }; const d = fs.mkdtempSync(path.join(tmp, "rv-"));
+  const f = (n: string, a: string[]) => { execFileSync("ffmpeg", ["-v", "error", "-y", ...a, path.join(d, n)]); return path.join(d, n); };
+  const img = f("i.png", ["-f", "lavfi", "-i", "gradients=s=640x360:seed=2", "-frames:v", "1"]);
+  const clip = f("c.mp4", ["-f", "lavfi", "-i", "testsrc=s=640x360:r=24:d=2", "-pix_fmt", "yuv420p"]); // mais curto que a cena: último quadro é congelado
+  const au = f("a.wav", ["-f", "lavfi", "-i", "sine=f=300:d=3"]);
+  const sc = [{ n: 1, narration: "Primeira cena de teste.", imageFile: img, videoFile: clip, audioFile: au, audioDur: 3, overlay: "", transition: "" },
+    { n: 2, narration: "Segunda cena com imagem.", imageFile: img, audioFile: au, audioDur: 3, overlay: "", transition: "" }];
+  const r = await render.renderVideo(sc, { dir: d, w: 640, h: 360, fps: 24, title: "t", subtitles: false, music: "none", sfx: false, accent: "#0e7490" });
+  const v = await render.validateMp4(r.file, { w: 640, h: 360, fps: 24, duration: r.total }); assert.ok(v.ok, JSON.stringify(v.checks.filter((c) => !c.ok)));
+});
 test("teardown", async () => { await S.close(); });
