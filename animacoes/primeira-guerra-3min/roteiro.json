@@ -1,0 +1,202 @@
+[
+ {
+  "id": 1,
+  "sc": "capEyes",
+  "t": "Vinte e oito de junho de 1914. Sarajevo."
+ },
+ {
+  "id": 2,
+  "sc": "sarajevo",
+  "t": "Um jovem sérvio mata o herdeiro do trono austríaco."
+ },
+ {
+  "id": 3,
+  "sc": "powder",
+  "t": "Mas a pólvora já estava espalhada: alianças, rivalidades e exércitos gigantes."
+ },
+ {
+  "id": 4,
+  "sc": "dominoes",
+  "t": "Um só tiro. E a Europa inteira cai como dominó."
+ },
+ {
+  "id": 5,
+  "sc": "mapA",
+  "t": "A Áustria declara guerra à Sérvia. A Rússia corre para defender os sérvios."
+ },
+ {
+  "id": 6,
+  "sc": "mapB",
+  "t": "A Alemanha apoia a Áustria, e ataca a França passando pela Bélgica."
+ },
+ {
+  "id": 7,
+  "sc": "mapC",
+  "t": "A Inglaterra entra para defender os belgas. Em poucos dias, o continente está em guerra."
+ },
+ {
+  "id": 8,
+  "sc": "train",
+  "t": "Os soldados partem sorrindo. Prometem voltar no Natal."
+ },
+ {
+  "id": 9,
+  "sc": "crosses",
+  "t": "Muitos nunca voltaram."
+ },
+ {
+  "id": 10,
+  "sc": "mapD",
+  "t": "Em setembro, franceses e ingleses seguram os alemães no rio Marne."
+ },
+ {
+  "id": 11,
+  "sc": "dig",
+  "t": "Ninguém consegue avançar. Então os soldados começam a cavar."
+ },
+ {
+  "id": 12,
+  "sc": "trenchLine",
+  "t": "Nascem as trincheiras. Uma linha de lama, do Mar do Norte até a Suíça."
+ },
+ {
+  "id": 13,
+  "sc": "trenchLife",
+  "t": "Frio, ratos, piolhos e medo. Meses de espera debaixo das bombas."
+ },
+ {
+  "id": 14,
+  "sc": "truce",
+  "t": "No Natal de 1914, inimigos param de lutar. Trocam presentes e, dizem, até jogam bola."
+ },
+ {
+  "id": 15,
+  "sc": "truceEnd",
+  "t": "Mas a trégua acaba. A guerra estava só começando."
+ },
+ {
+  "id": 16,
+  "sc": "gallipoli",
+  "t": "O Império Otomano entra ao lado da Alemanha. Os aliados tentam invadir Galípoli e fracassam."
+ },
+ {
+  "id": 17,
+  "sc": "machinegun",
+  "t": "Agora a guerra é uma máquina. Metralhadoras barram ondas de soldados."
+ },
+ {
+  "id": 18,
+  "sc": "gas",
+  "t": "Em 1915, os alemães usam gás venenoso. Surgem as máscaras."
+ },
+ {
+  "id": 19,
+  "sc": "planes",
+  "t": "Os aviões, antes só de observação, passam a lutar no céu."
+ },
+ {
+  "id": 20,
+  "sc": "women",
+  "t": "Nas fábricas, as mulheres assumem o lugar dos homens que foram para o front."
+ },
+ {
+  "id": 21,
+  "sc": "verdun",
+  "t": "Em 1916, a batalha de Verdun dura dez meses. Cerca de trezentos mil mortos."
+ },
+ {
+  "id": 22,
+  "sc": "somme",
+  "t": "No Somme, só no primeiro dia, os ingleses têm cinquenta e sete mil baixas."
+ },
+ {
+  "id": 23,
+  "sc": "tank",
+  "t": "Ali surgem os primeiros tanques."
+ },
+ {
+  "id": 24,
+  "sc": "sub",
+  "t": "No mar, submarinos alemães afundam navios. Os Estados Unidos se irritam."
+ },
+ {
+  "id": 25,
+  "sc": "telegram",
+  "t": "Em 1917, um telegrama alemão propõe ao México uma aliança contra os americanos."
+ },
+ {
+  "id": 26,
+  "sc": "convoy",
+  "t": "Em abril, os Estados Unidos entram na guerra."
+ },
+ {
+  "id": 27,
+  "sc": "brazil",
+  "t": "O Brasil também entra. Manda navios e médicos."
+ },
+ {
+  "id": 28,
+  "sc": "russia",
+  "t": "Na Rússia, a revolução derruba o czar. O país abandona a guerra."
+ },
+ {
+  "id": 29,
+  "sc": "mapE",
+  "t": "Em 1918, a Alemanha joga tudo numa última ofensiva. Não consegue romper."
+ },
+ {
+  "id": 30,
+  "sc": "hunger",
+  "t": "Faltam comida e soldados. Em casa, o povo passa fome."
+ },
+ {
+  "id": 31,
+  "sc": "mapF",
+  "t": "Os aliados avançam. A Alemanha pede paz."
+ },
+ {
+  "id": 32,
+  "sc": "flu",
+  "t": "A gripe espanhola se espalha pelos quartéis e mata milhões."
+ },
+ {
+  "id": 33,
+  "sc": "clock",
+  "t": "Onze de novembro de 1918, onze horas da manhã. Os canhões se calam."
+ },
+ {
+  "id": 34,
+  "sc": "deaths",
+  "t": "Foram quase dez milhões de soldados mortos. E milhões de civis."
+ },
+ {
+  "id": 35,
+  "sc": "empires",
+  "t": "Quatro impérios caem: o alemão, o austríaco, o russo e o otomano."
+ },
+ {
+  "id": 36,
+  "sc": "mapG",
+  "t": "Nascem países novos: Polônia, Tchecoslováquia e Iugoslávia."
+ },
+ {
+  "id": 37,
+  "sc": "versailles",
+  "t": "Em 1919, o Tratado de Versalhes cobra a conta da Alemanha."
+ },
+ {
+  "id": 38,
+  "sc": "dove",
+  "t": "Chamaram aquela de a guerra que acabaria com todas as guerras."
+ },
+ {
+  "id": 39,
+  "sc": "calendar",
+  "t": "Vinte anos depois, o mundo estava em guerra de novo."
+ },
+ {
+  "id": 40,
+  "sc": "poppies",
+  "t": "Lembrar é a única forma de não repetir."
+ }
+]
