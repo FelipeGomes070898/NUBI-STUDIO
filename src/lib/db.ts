@@ -108,6 +108,20 @@ function migrate(db: DatabaseSync) {
       api_key_enc TEXT, model TEXT, base_url TEXT, options_json TEXT, is_default INTEGER NOT NULL DEFAULT 0,
       status TEXT NOT NULL DEFAULT 'untested', last_ok_at TEXT, last_error TEXT, updated_at TEXT NOT NULL, UNIQUE(user_id, provider));`);
   }
+  // ---- Social Manager: papéis, status, planos e livro-razão de créditos
+  addCol(db, "users", "role", "TEXT NOT NULL DEFAULT 'client'");
+  addCol(db, "users", "status", "TEXT NOT NULL DEFAULT 'active'");
+  addCol(db, "users", "plan_id", "TEXT");
+  db.exec(`
+  CREATE TABLE IF NOT EXISTS plans (
+    id TEXT PRIMARY KEY, name TEXT UNIQUE NOT NULL, monthly_credits INTEGER NOT NULL DEFAULT 0, max_duration_sec INTEGER NOT NULL DEFAULT 600,
+    max_ai_clips INTEGER NOT NULL DEFAULT 0, max_resolution TEXT NOT NULL DEFAULT '720P', price_cents INTEGER, active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS credit_ledger (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, delta INTEGER NOT NULL, reason TEXT NOT NULL,
+    actor_id TEXT, idem_key TEXT UNIQUE, ref TEXT, at TEXT NOT NULL);
+  CREATE INDEX IF NOT EXISTS idx_ledger_user ON credit_ledger(user_id);`);
+  // Proprietário = e-mail definido em OWNER_EMAIL (nunca "o primeiro a se cadastrar")
+  syncOwner(db);
   addCol(db, "channels", "youtube_account_id", "TEXT REFERENCES youtube_accounts(id) ON DELETE SET NULL");
   addCol(db, "scenes", "video_asset_id", "TEXT");
   addCol(db, "scenes", "video_task_id", "TEXT");
@@ -141,4 +155,13 @@ export function usage(userId: string | null, channelId: string | null, kind: str
 export function audit(userId: string | null, channelId: string | null, action: string, detail = "") {
   db().prepare("INSERT INTO audit_log(user_id,channel_id,action,detail,at) VALUES(?,?,?,?,?)")
     .run(userId, channelId, action, detail, now());
+}
+
+/** Promove a conta cujo e-mail é OWNER_EMAIL e garante que nenhuma outra tenha o papel owner. */
+export function syncOwner(d?: DatabaseSync) {
+  const x = d ?? db();
+  const email = (process.env.OWNER_EMAIL ?? "").trim().toLowerCase();
+  if (!email) return;
+  x.prepare("UPDATE users SET role='client' WHERE role='owner' AND email<>?").run(email);
+  x.prepare("UPDATE users SET role='owner' WHERE email=?").run(email);
 }

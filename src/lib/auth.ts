@@ -5,7 +5,7 @@ import { db, now } from "./db";
 import { sha256 } from "./crypto";
 
 const COOKIE = "ays_session";
-export type User = { id: string; email: string };
+export type User = { id: string; email: string; role: "owner" | "client"; status: "active" | "suspended" };
 
 export async function createSession(userId: string) {
   const token = crypto.randomBytes(32).toString("base64url");
@@ -25,13 +25,19 @@ export async function getUser(): Promise<User | null> {
   const t = (await cookies()).get(COOKIE)?.value;
   if (!t) return null;
   const row = db().prepare(
-    "SELECT u.id,u.email FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>?"
+    "SELECT u.id,u.email,u.role,u.status FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>? AND u.status='active'"
   ).get(sha256(t), now()) as User | undefined;
   return row ?? null;
 }
 export async function requireUser(): Promise<User> {
   const u = await getUser();
   if (!u) redirect("/login");
+  return u;
+}
+/** Só o proprietário. A checagem é feita no backend, a cada chamada, lendo o papel no banco (não confia na interface). */
+export async function requireOwner(): Promise<User> {
+  const u = await requireUser();
+  if (u.role !== "owner") redirect("/");
   return u;
 }
 /** Isolamento de dados: só retorna o canal se pertencer ao usuário. */

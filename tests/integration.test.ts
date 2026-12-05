@@ -10,6 +10,7 @@ import { startStubs, type Ctl } from "./stubs.ts";
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "ays-"));
 process.env.DB_FILE = path.join(tmp, "t.db"); process.env.MEDIA_DIR = path.join(tmp, "media"); process.env.APP_SECRET = "x".repeat(40);
 process.env.UPLOAD_CHUNK_BYTES = String(256 * 1024); process.env.UPLOAD_RETRY_BASE_MS = "5"; process.env.PROCESS_POLLS = "10";
+process.env.OWNER_EMAIL = "dono@social.test";
 process.chdir(tmp);
 let S: Ctl;
 const L = async () => ({ db: await import("../src/lib/db.ts"), yt: await import("../src/lib/youtube.ts"), up: await import("../src/lib/upload.ts"), st: await import("../src/lib/storage.ts"), reg: await import("../src/lib/providers/registry.ts"),
@@ -256,5 +257,39 @@ test("Render: cena com clipe de IA entra na timeline e o MP4 final é válido", 
     { n: 2, narration: "Segunda cena com imagem.", imageFile: img, audioFile: au, audioDur: 3, overlay: "", transition: "" }];
   const r = await render.renderVideo(sc, { dir: d, w: 640, h: 360, fps: 24, title: "t", subtitles: false, music: "none", sfx: false, accent: "#0e7490" });
   const v = await render.validateMp4(r.file, { w: 640, h: 360, fps: 24, duration: r.total }); assert.ok(v.ok, JSON.stringify(v.checks.filter((c) => !c.ok)));
+});
+test("Admin/RBAC: só o proprietário (OWNER_EMAIL) administra; cliente é barrado no backend", async () => {
+  const { db, } = await L(); const ad = await import("../src/lib/admin.ts"); const d = db.db();
+  const ins = (id: string, email: string) => d.prepare("INSERT INTO users(id,email,password_hash,created_at) VALUES(?,?,?,?)").run(id, email, "x", db.now());
+  ins("own", "dono@social.test"); ins("cli", "cliente@social.test"); ins("cli2", "outro@social.test"); db.syncOwner();
+  const role = (id: string) => (d.prepare("SELECT role FROM users WHERE id=?").get(id) as { role: string }).role;
+  assert.equal(role("own"), "owner"); assert.equal(role("cli"), "client"); assert.equal(role("u1"), "client", "usuários antigos continuam clientes (dados preservados)");
+  const deny = (e: any) => /proprietário/.test(e.view.why) && e.view.retryable === false;
+  assert.throws(() => ad.listUsers("cli"), deny); assert.throws(() => ad.metrics("cli"), deny); assert.throws(() => ad.setUserStatus("cli", "cli2", "suspended"), deny);
+  assert.throws(() => ad.adjustCredits("cli", "cli", 1000, "tentando"), deny); assert.throws(() => ad.savePlan("cli", { name: "X", monthlyCredits: 1, maxDurationSec: 1, maxAiClips: 0, maxResolution: "480P", priceCents: null, active: true }), deny);
+  assert.throws(() => ad.assertOwner("inexistente"), deny);
+  assert.ok(ad.listUsers("own").length >= 3);
+  // trocar OWNER_EMAIL rebaixa o antigo e promove o novo (nunca dois proprietários)
+  process.env.OWNER_EMAIL = "outro@social.test"; db.syncOwner(); assert.equal(role("own"), "client"); assert.equal(role("cli2"), "owner");
+  process.env.OWNER_EMAIL = "dono@social.test"; db.syncOwner(); assert.equal(role("own"), "owner"); assert.equal(role("cli2"), "client");
+});
+test("Admin: suspender/reativar (derruba sessões), plano, créditos auditáveis e idempotentes, saldo nunca negativo", async () => {
+  const { db } = await L(); const ad = await import("../src/lib/admin.ts"); const d = db.db();
+  d.prepare("INSERT INTO sessions(token_hash,user_id,expires_at) VALUES('h1','cli','2999-01-01')").run();
+  ad.setUserStatus("own", "cli", "suspended"); assert.equal((d.prepare("SELECT status FROM users WHERE id='cli'").get() as any).status, "suspended");
+  assert.equal(d.prepare("SELECT COUNT(*) n FROM sessions WHERE user_id='cli'").get()!.n, 0, "sessões encerradas");
+  ad.setUserStatus("own", "cli", "active");
+  assert.throws(() => ad.setUserStatus("own", "own", "suspended"), /própria conta/); 
+  const pid = ad.savePlan("own", { name: "Pro", monthlyCredits: 500, maxDurationSec: 1200, maxAiClips: 4, maxResolution: "720P", priceCents: 4990, active: true });
+  assert.throws(() => ad.savePlan("own", { name: "Pro", monthlyCredits: 1, maxDurationSec: 1, maxAiClips: 0, maxResolution: "720P", priceCents: null, active: true }), /Já existe/);
+  assert.throws(() => ad.savePlan("own", { name: "Ruim", monthlyCredits: -1, maxDurationSec: 1, maxAiClips: 0, maxResolution: "720P", priceCents: null, active: true }), /inteiros/);
+  ad.setUserPlan("own", "cli", pid); assert.equal(ad.listUsers("own", "cliente")[0].plan_name, "Pro"); assert.throws(() => ad.setUserPlan("own", "cli", "nao-existe"), /inexistente/);
+  assert.equal(ad.adjustCredits("own", "cli", 100, "bônus de boas-vindas", "k1").balance, 100);
+  const dup = ad.adjustCredits("own", "cli", 100, "bônus de boas-vindas", "k1"); assert.equal(dup.duplicate, true); assert.equal(dup.balance, 100, "reenvio não duplica");
+  assert.throws(() => ad.adjustCredits("own", "cli", -101, "excesso"), /insuficiente/); assert.throws(() => ad.adjustCredits("own", "cli", 5, "x"), /motivo/); assert.throws(() => ad.adjustCredits("own", "cli", 0, "zero"), /inteiro/);
+  assert.equal(ad.adjustCredits("own", "cli", -30, "correção").balance, 70);
+  const m = ad.metrics("own"); assert.equal(m.credits.granted >= 100, true); assert.equal(m.revenue, null); assert.equal(m.apiCostMoney, null, "sem dado inventado");
+  assert.ok(m.recentAudit.some((a) => a.action === "admin.credits") && m.recentAudit.some((a) => a.action === "admin.user.suspended"));
+  const det = ad.userDetail("own", "cli")!; assert.equal(det.credits, 70); assert.equal(det.ledger.length, 2);
 });
 test("teardown", async () => { await S.close(); });

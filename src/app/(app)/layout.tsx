@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { requireUser } from "@/lib/auth";
+import { balance } from "@/lib/admin";
 import { logout } from "../actions";
 import { seedPolicies } from "@/lib/policies";
 
@@ -16,11 +17,13 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   return (
     <div className="flex min-h-screen">
       <aside className="hidden w-60 shrink-0 border-r border-line bg-panel p-4 md:block">
-        <div className="mb-6 text-lg font-semibold">▶ AI YouTube Studio</div>
+        <div className="text-lg font-semibold tracking-wide">SOCIAL MANAGER</div>
+        <div className="mb-6 text-xs font-semibold tracking-[0.25em] text-accent2">STUDIO</div>
         <nav className="space-y-1 text-sm">
           {NAV.map(([h, l]) => <Link key={h} href={h} className="block rounded-lg px-3 py-2 hover:bg-white/5">{l}</Link>)}
         </nav>
-        <form action={logout} className="mt-8 text-xs text-muted"><div className="mb-2 truncate">{user.email}</div><button className="btn-ghost">Sair</button></form>
+        {user.role === "owner" && <Link href="/admin" className="mt-6 block rounded-lg border border-warn/40 px-3 py-2 text-xs text-warn hover:bg-warn/10">Abrir ADMIN →</Link>}
+        <form action={logout} className="mt-8 text-xs text-muted"><div className="mb-2 truncate">{user.email}</div><div className="mb-2">Créditos: {balance(user.id).toLocaleString("pt-BR")}</div><button className="btn-ghost">Sair</button></form>
       </aside>
       <main className="min-w-0 flex-1 p-4 md:p-8">{children}</main>
     </div>

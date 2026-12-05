@@ -4,7 +4,7 @@ import path from "node:path";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
-import { audit, db, now } from "@/lib/db";
+import { audit, db, now, syncOwner } from "@/lib/db";
 import { hashPassword, uid, verifyPassword } from "@/lib/crypto";
 import { createSession, destroySession, ownedChannel, requireUser } from "@/lib/auth";
 import { generateChannelPackage, type Identity, type Metadata } from "@/lib/ai-tasks";
@@ -36,13 +36,15 @@ export async function register(_: FormState, f: FormData): Promise<FormState> {
   if (db().prepare("SELECT 1 FROM users WHERE email=?").get(email)) return { error: "E-mail já cadastrado." };
   const id = uid();
   db().prepare("INSERT INTO users(id,email,password_hash,created_at) VALUES(?,?,?,?)").run(id, email, hashPassword(pw), now());
+  syncOwner(); // se o e-mail for o OWNER_EMAIL, esta conta vira proprietária
   await createSession(id); audit(id, null, "register");
   redirect("/");
 }
 export async function login(_: FormState, f: FormData): Promise<FormState> {
   const email = str(f, "email").toLowerCase();
-  const u = db().prepare("SELECT id,password_hash FROM users WHERE email=?").get(email) as { id: string; password_hash: string } | undefined;
+  const u = db().prepare("SELECT id,password_hash,status FROM users WHERE email=?").get(email) as { id: string; password_hash: string; status: string } | undefined;
   if (!u || !verifyPassword(str(f, "password"), u.password_hash)) return { error: "E-mail ou senha incorretos." };
+  if (u.status !== "active") { audit(u.id, null, "login.blocked", "conta suspensa"); return { error: "Conta suspensa. Fale com o administrador da plataforma." }; }
   await createSession(u.id); audit(u.id, null, "login");
   redirect("/");
 }

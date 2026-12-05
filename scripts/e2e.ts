@@ -13,7 +13,7 @@ const check = (name: string, ok: boolean, detail = "") => { results.push([name, 
 
 async function main() {
   const S = await startStubs(); const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "e2e-"));
-  const env = { ...process.env, VIDEO_POLL_MS: "50", PORT: String(PORT), APP_SECRET: "e".repeat(40), APP_URL: BASE, DB_FILE: path.join(tmp, "e.db"), MEDIA_DIR: path.join(tmp, "media"), NODE_ENV: "production",
+  const env = { ...process.env, VIDEO_POLL_MS: "50", OWNER_EMAIL: "owner@e2e.test", PORT: String(PORT), APP_SECRET: "e".repeat(40), APP_URL: BASE, DB_FILE: path.join(tmp, "e.db"), MEDIA_DIR: path.join(tmp, "media"), NODE_ENV: "production",
     GOOGLE_TOKEN_URL: `${S.url}/token`, GOOGLE_REVOKE_URL: `${S.url}/revoke`, GOOGLE_AUTH_URL: `${S.url}/auth`, YT_API_BASE: `${S.url}/yt`, YT_UPLOAD_BASE: `${S.url}/upload`, YT_ANALYTICS_BASE: `${S.url}/analytics`,
     UPLOAD_CHUNK_BYTES: String(256 * 1024), UPLOAD_RETRY_BASE_MS: "5", PROCESS_POLLS: "10", GOOGLE_CLIENT_ID: "", GOOGLE_CLIENT_SECRET: "", ANTHROPIC_API_KEY: "", OPENAI_API_KEY: "" };
   const srv = spawn("node", ["node_modules/next/dist/bin/next", "start", "-p", String(PORT), "-H", "127.0.0.1"], { env, stdio: "pipe", detached: true });
@@ -103,6 +103,23 @@ async function main() {
     await page.click("button:has-text('Gerar vídeo completo')"); await page.waitForURL(/videos\/[0-9a-f-]{36}/);
     let r3 = false; for (let i = 0; i < 240 && !r3; i++) { await page.waitForTimeout(1000); if (await page.locator("video").count()) r3 = true; else if (/Falhou:/.test(await body())) break; if (i % 3 === 0) await page.reload(); }
     check("10g. vídeo com 2 clipes de IA (DashScope stub): tarefas criadas, clipes baixados, MP4 final válido", r3 && S.state.ds.created === 2, `created=${S.state.ds?.created} ${r3 ? "" : (await body()).slice(0, 300)}`);
+    // 10h) SOCIAL MANAGER: RBAC, painel ADMIN, suspensão e créditos
+    await page.goto(BASE + "/admin"); const tc = await body();
+    check("10h. cliente é barrado em /admin (redireciona) e não vê link de admin", !/SOCIAL MANAGER\s*ADMIN/.test(tc) && !page.url().includes("/admin") && (await page.locator("text=Abrir ADMIN").count()) === 0 && /STUDIO/.test(tc));
+    const octx = await b.newContext({ viewport: { width: 1280, height: 900 } }); const op = await octx.newPage(); const obody = async () => (await op.textContent("body")) ?? "";
+    await op.goto(BASE + "/register"); await op.fill("[name=email]", "owner@e2e.test"); await op.fill("[name=password]", "senhaDono12345"); await op.click("button"); await op.waitForURL(BASE + "/");
+    check("10i. proprietário vê 'Abrir ADMIN' e acessa o painel com dados reais", (await op.locator("text=Abrir ADMIN").count()) === 1 && (await op.goto(BASE + "/admin"), /SOCIAL MANAGER\s*ADMIN/.test(await obody()) && /Vídeos gerados/.test(await obody()) && /Receita[\s\S]*sem dado/.test(await obody())));
+    await op.goto(BASE + "/admin/users"); await op.click("a:has-text('e2e@example.com')"); await op.waitForURL(/admin\/users\/[0-9a-f-]{36}/);
+    await op.fill("[name=delta]", "50"); await op.fill("[name=reason]", "bônus E2E"); await op.click("button:has-text('Registrar ajuste')"); await op.waitForSelector("text=Créditos ajustados");
+    check("10j. ajuste de créditos auditado aparece no histórico e no saldo", /\+50/.test(await obody()) && /bônus E2E/.test(await obody()) && /Créditos:\s*50/.test(await obody()));
+    await page.goto(BASE + "/"); check("10k. cliente vê o próprio saldo de créditos", /Créditos:\s*50/.test(await body()));
+    await op.click("button:has-text('Suspender conta')"); await op.waitForSelector("text=Conta suspensa");
+    await page.goto(BASE + "/channels"); check("10l. suspensão derruba a sessão do cliente imediatamente", page.url().includes("/login"));
+    await page.fill("[name=email]", "e2e@example.com"); await page.fill("[name=password]", "senhaSegura123"); await page.click("button"); await page.waitForSelector("text=Conta suspensa");
+    check("10m. login de conta suspensa é recusado com mensagem clara", /Conta suspensa\. Fale com o administrador/.test(await body()));
+    await op.click("button:has-text('Reativar conta')"); await op.waitForSelector("text=Conta reativada");
+    await page.fill("[name=email]", "e2e@example.com"); await page.fill("[name=password]", "senhaSegura123"); await page.click("button"); await page.waitForURL(BASE + "/"); check("10n. reativada, o cliente volta a entrar", true);
+    await octx.close();
     // 11) desconectar
     await page.goto(chUrl); await page.click("button:has-text('Desconectar')"); await page.waitForSelector("text=Conta desconectada"); check("11. desconectar: revoga e remove vínculo", S.state.revokeCalled === true && /Conectar conta Google/.test(await body()));
     // 12) erros de JS

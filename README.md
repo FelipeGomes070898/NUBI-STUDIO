@@ -1,4 +1,4 @@
-# AI YouTube Studio
+# SOCIAL MANAGER (repositório: nubi-studio)
 
 Next.js 15 + TypeScript + Tailwind + SQLite (`node:sqlite`) + FFmpeg. Cria projetos de canal, gera roteiro/cenas/imagens/narração, renderiza MP4 real, gera miniaturas e SEO, checa conformidade e envia/agenda no YouTube via API oficial.
 
@@ -47,3 +47,13 @@ Em **Configurações → Provedores de IA → Vídeo generativo**: nome, **URL b
 - Custo de referência (da tela do modelo): US$ 0,068/s (480p), 0,14/s (720p), 0,28/s (1080p). Ex.: 4 clipes × 10 s em 480p ≈ US$ 2,72.
 - Retomada: o `task_id` é salvo; se o job cair, a tarefa é retomada sem criar (nem cobrar) outra. A chave nunca é enviada ao host do arquivo de vídeo.
 - "Testar conexão" só confere URL/autenticação (não gera vídeo, não gasta créditos). Testado apenas contra um stub local do protocolo.
+
+## SOCIAL MANAGER — marca, ADMIN e permissões (Fases 2–3)
+
+Marca: **SOCIAL MANAGER** (plataforma) · **STUDIO** (clientes) · **ADMIN** (proprietário). O repositório mantém o nome técnico `nubi-studio`.
+
+- **Proprietário:** defina `OWNER_EMAIL` no `.env.local` e cadastre-se com esse e-mail. Só essa conta tem o papel `owner` (trocar a variável rebaixa a anterior; nunca "o primeiro a se cadastrar"). Sem `OWNER_EMAIL`, ninguém acessa `/admin`.
+- **Painel `/admin`** (visual âmbar, separado do STUDIO): visão geral com dados reais (usuários, vídeos/imagens/áudios/clipes, fila, falhas, tempo médio, chamadas por provedor, erros recentes, auditoria), **usuários** (buscar, suspender/reativar — encerra as sessões na hora —, plano, ajuste de créditos com motivo obrigatório e idempotente, consumo, projetos), **planos** (créditos mensais, duração máx., clipes de IA máx., resolução máx., preço opcional) e **financeiro/créditos** (livro-razão).
+- **Segurança:** cada consulta/ação em `src/lib/admin.ts` confere o papel no banco (`assertOwner`) — esconder o menu não é a proteção. Cliente suspenso não entra e perde a sessão. Saldo nunca fica negativo.
+- **Honestidade dos números:** receita, MRR, margem e custo de APIs em dinheiro aparecem como **"sem dado"** — exigem gateway de pagamento e tabela de preços por provedor, ainda não implementados.
+- **Ainda não feito:** bloqueio de produção por créditos/limites do plano, cobrança, BYOK separado do consumo da plataforma, central de provedores do admin, vídeos longos em blocos, editor multifaixa, Facebook/TikTok, PostgreSQL/Redis/BullMQ/S3 (a stack atual — Next.js + SQLite + fila em processo — foi mantida; migrar só quando houver necessidade real).
