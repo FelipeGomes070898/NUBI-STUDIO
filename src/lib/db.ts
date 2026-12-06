@@ -5,10 +5,13 @@ import path from "node:path";
 // MVP: SQLite embutido (node:sqlite). O esquema é SQL padrão e portável para PostgreSQL/Supabase.
 const g = globalThis as unknown as { __db?: DatabaseSync };
 
+/** Pasta de dados. Na Vercel o disco do projeto é somente leitura (só /tmp é gravável e é EFÊMERO: dados somem). Para uso real, rode em servidor com disco persistente. */
+export const dataDir = () => (process.env.VERCEL ? "/tmp/social-manager" : path.join(process.cwd(), "data"));
+export const isEphemeralHost = () => !!process.env.VERCEL;
 function open(): DatabaseSync {
   const file = process.env.DB_FILE
-    ? (path.isAbsolute(process.env.DB_FILE) ? process.env.DB_FILE : path.join(process.cwd(), "data", process.env.DB_FILE))
-    : path.join(process.cwd(), "data", "studio.db");
+    ? (path.isAbsolute(process.env.DB_FILE) ? process.env.DB_FILE : path.join(dataDir(), process.env.DB_FILE))
+    : path.join(dataDir(), "studio.db");
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const db = new DatabaseSync(file);
   db.exec("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;");
