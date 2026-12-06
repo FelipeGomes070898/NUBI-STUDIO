@@ -84,6 +84,6 @@ Riscos: canais produzidos em massa e repetitivos podem ser tratados como "conte�
 
 ## Planos, créditos e preços
 
-Três planos escalonados (a cada degrau, ×3): **Iniciante** (7 vídeos/semana, 300 créditos/mês), **Crescimento** (21/semana, 900) e **Profissional** (63/semana, 2700). Todos: vídeos de até 30 min, 1080P. Custo: **1 crédito por minuto** de vídeo, cobrado ao criar (idempotente); crédito mensal concedido uma vez por mês; o proprietário não tem limites.
+Três planos escalonados (a cada degrau, ×3): **Iniciante** (7 vídeos/semana, 150 créditos/mês), **Crescimento** (21/semana, 450) e **Profissional** (63/semana, 1350). Todos: vídeos de até 30 min, 1080P. Custo: **1 crédito por minuto** de vídeo, cobrado ao criar (idempotente); crédito mensal concedido uma vez por mês; o proprietário não tem limites.
 
 Preços: o ADMIN (em dólar) calcula custo de IA + servidor por crédito, aplica seu lucro e as taxas de pagamento e grava o preço do plano; o cliente vê em reais (câmbio atualizável pela API pública). Os custos unitários são **estimativas editáveis** — confirme com as faturas reais. Não há cobrança automática: o plano é atribuído pelo ADMIN.

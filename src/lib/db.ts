@@ -145,7 +145,8 @@ function migrate(db: DatabaseSync) {
   // 3 planos escalonados (7 → 21 → 63 vídeos/semana, créditos ×3 a cada degrau). Preços (USD, em centavos) saem do modelo de custo em /admin/plans.
   const mk = db.prepare("INSERT OR IGNORE INTO plans(id,name,monthly_credits,max_duration_sec,max_ai_clips,max_resolution,price_cents,active,created_at,max_videos_per_week,is_default) VALUES(?,?,?,1800,12,'1080P',NULL,1,?,?,?)");
   const t0 = new Date().toISOString(); const had = !!db.prepare("SELECT 1 FROM plans WHERE id='plan_start'").get();
-  mk.run("plan_start", "Iniciante", 300, t0, 7, 1); mk.run("plan_growth", "Crescimento", 900, t0, 21, 0); mk.run("plan_pro", "Profissional", 2700, t0, 63, 0);
+  mk.run("plan_start", "Iniciante", 150, t0, 7, 1); mk.run("plan_growth", "Crescimento", 450, t0, 21, 0); mk.run("plan_pro", "Profissional", 1350, t0, 63, 0);
+  for (const [id, o, n] of [["plan_start", 300, 150], ["plan_growth", 900, 450], ["plan_pro", 2700, 1350]] as const) db.prepare("UPDATE plans SET monthly_credits=? WHERE id=? AND monthly_credits=?").run(n, id, o); // ajuste de 05/12: Iniciante 150 min/mês
   if (!had) { db.prepare("UPDATE plans SET active=0, is_default=0 WHERE id='plan_generoso'").run(); db.prepare("UPDATE plans SET is_default=1 WHERE id='plan_start'").run(); }
   // Proprietário = e-mail definido em OWNER_EMAIL (nunca "o primeiro a se cadastrar")
   syncOwner(db);

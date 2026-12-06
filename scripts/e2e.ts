@@ -139,8 +139,8 @@ async function main() {
     check("10i. proprietário vê 'Abrir ADMIN' e acessa o painel com dados reais", (await op.locator("text=Abrir ADMIN").count()) === 1 && (await op.goto(BASE + "/admin"), /SOCIAL MANAGER\s*ADMIN/.test(await obody()) && /Vídeos gerados/.test(await obody()) && /Receita[\s\S]*sem dado/.test(await obody())));
     await op.goto(BASE + "/admin/users"); await op.click("a:has-text('e2e@example.com')"); await op.waitForURL(/admin\/users\/[0-9a-f-]{36}/);
     await op.fill("[name=delta]", "50"); await op.fill("[name=reason]", "bônus E2E"); await op.click("button:has-text('Registrar ajuste')"); await op.waitForSelector("text=Créditos ajustados");
-    check("10j. ajuste de créditos auditado aparece no histórico e no saldo", /\+50/.test(await obody()) && /bônus E2E/.test(await obody()) && /Créditos:\s*34\d/.test(await obody()));
-    await page.goto(BASE + "/"); check("10k. cliente vê o próprio saldo de créditos", /Créditos:\s*34\d/.test(await body()));
+    check("10j. ajuste de créditos auditado aparece no histórico e no saldo", /\+50/.test(await obody()) && /bônus E2E/.test(await obody()) && /Créditos:\s*19\d/.test(await obody()));
+    await page.goto(BASE + "/"); check("10k. cliente vê o próprio saldo de créditos", /Créditos:\s*19\d/.test(await body()));
     await op.click("button:has-text('Suspender conta')"); await op.waitForSelector("text=Conta suspensa");
     await page.goto(BASE + "/channels"); check("10l. suspensão derruba a sessão do cliente imediatamente", page.url().includes("/login"));
     await page.fill("[name=email]", "e2e@example.com"); await page.fill("[name=password]", "senhaSegura123"); await page.click("button"); await page.waitForSelector("text=Conta suspensa");

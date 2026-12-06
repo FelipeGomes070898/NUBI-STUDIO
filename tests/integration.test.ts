@@ -400,11 +400,11 @@ test("Remodelagem: análise + plano com filtro anti-cópia (nome e títulos), ra
 test("Plano generoso: 1000 créditos/mês, 7 vídeos/semana, máx. 30 min; cobra 1 crédito/min, idempotente, dono isento", async () => {
   const { db } = await L(); const pl = await import("../src/lib/plans.ts"); const d = db.db();
   const def = d.prepare("SELECT * FROM plans WHERE is_default=1").get() as any;
-  assert.equal(def.name, "Iniciante"); assert.equal(def.monthly_credits, 300); assert.equal(def.max_videos_per_week, 7); assert.equal(def.max_duration_sec, 1800);
+  assert.equal(def.name, "Iniciante"); assert.equal(def.monthly_credits, 150); assert.equal(def.max_videos_per_week, 7); assert.equal(def.max_duration_sec, 1800);
   d.prepare("INSERT INTO users(id,email,password_hash,created_at) VALUES('gen','gen@t.test','x',?)").run(new Date().toISOString());
   const t0 = new Date("2026-03-10T12:00:00Z");
-  assert.equal(pl.ensureMonthlyGrant("gen", t0), 300); assert.equal(pl.ensureMonthlyGrant("gen", t0), 0, "crédito mensal idempotente"); assert.equal(pl.balanceOf("gen"), 300);
-  assert.equal(pl.ensureMonthlyGrant("gen", new Date("2026-04-01T00:00:00Z")), 300, "novo mês, novo crédito");
+  assert.equal(pl.ensureMonthlyGrant("gen", t0), 150); assert.equal(pl.ensureMonthlyGrant("gen", t0), 0, "crédito mensal idempotente"); assert.equal(pl.balanceOf("gen"), 150);
+  assert.equal(pl.ensureMonthlyGrant("gen", new Date("2026-04-01T00:00:00Z")), 150, "novo mês, novo crédito");
   assert.equal(pl.videoCost(60), 1); assert.equal(pl.videoCost(61), 2); assert.equal(pl.videoCost(1800), 30); assert.equal(pl.videoCost(10), 1);
   const a = (id: string, sec: number, clips = 0, res = "480P") => ({ videoId: id, durationSec: sec, aiClips: clips, resolution: res });
   assert.throws(() => pl.authorizeVideo("gen", a("v31", 1860), t0), /até 30 min/);
@@ -414,26 +414,26 @@ test("Plano generoso: 1000 créditos/mês, 7 vídeos/semana, máx. 30 min; cobra
   for (let i = 1; i <= 7; i++) assert.equal(pl.authorizeVideo("gen", a("w" + i, 1800), new Date(base.getTime() + i * 3600e3)).cost, 30);
   assert.equal(pl.authorizeVideo("gen", a("w1", 1800), new Date(base.getTime() + 8 * 3600e3)).charged, false, "mesmo vídeo nunca cobra duas vezes");
   assert.throws(() => pl.authorizeVideo("gen", a("w8", 60), new Date(base.getTime() + 9 * 3600e3)), /7 vídeos por semana/);
-  assert.equal(pl.balanceOf("gen"), 600 - 210);
+  assert.equal(pl.balanceOf("gen"), 300 - 210);
   assert.equal(pl.authorizeVideo("gen", a("w8", 60), new Date(base.getTime() + 8 * 864e5)).cost, 1, "janela móvel de 7 dias libera vaga");
-  pl.refundVideo("gen", "w8"); assert.equal(pl.balanceOf("gen"), 600 - 210);
+  pl.refundVideo("gen", "w8"); assert.equal(pl.balanceOf("gen"), 300 - 210);
   d.prepare("INSERT INTO users(id,email,password_hash,created_at) VALUES('poor','poor@t.test','x',?)").run(new Date().toISOString());
   d.prepare("UPDATE plans SET monthly_credits=5 WHERE id=?").run(def.id);
   assert.throws(() => pl.authorizeVideo("poor", a("p1", 600), t0), /Créditos insuficientes/); assert.equal(pl.balanceOf("poor"), 5);
-  d.prepare("UPDATE plans SET monthly_credits=300 WHERE id=?").run(def.id);
+  d.prepare("UPDATE plans SET monthly_credits=150 WHERE id=?").run(def.id);
   assert.equal(pl.authorizeVideo("own", a("o1", 3600, 99), t0).cost, 0, "proprietário sem limites");
 });
 
 test("Preços: 3 planos escalonados (7/21/63 por semana, créditos ×3), custo, lucro e conversão para real", async () => {
   const { db } = await L(); const pr = await import("../src/lib/pricing.ts"); const d = db.db();
   const ps = d.prepare("SELECT name,monthly_credits,max_videos_per_week FROM plans WHERE id IN ('plan_start','plan_growth','plan_pro') ORDER BY max_videos_per_week").all() as any[];
-  assert.deepEqual(ps.map((p) => p.max_videos_per_week), [7, 21, 63]); assert.deepEqual(ps.map((p) => p.monthly_credits), [300, 900, 2700]);
-  const p = pr.getPricing(); const e1 = pr.planEconomics(300, p), e2 = pr.planEconomics(900, p), e3 = pr.planEconomics(2700, p);
+  assert.deepEqual(ps.map((p) => p.max_videos_per_week), [7, 21, 63]); assert.deepEqual(ps.map((p) => p.monthly_credits), [150, 450, 1350]);
+  const p = pr.getPricing(); const e1 = pr.planEconomics(150, p), e2 = pr.planEconomics(450, p), e3 = pr.planEconomics(1350, p);
   assert.ok(e1.priceUsd < e2.priceUsd && e2.priceUsd < e3.priceUsd, "preço cresce com o plano"); for (const e of [e1, e2, e3]) { assert.ok(e.profitUsd > 0, "sempre há lucro"); assert.ok(e.priceUsd > e.costUsd, "preço acima do custo"); assert.equal(Math.round((e.priceUsd % 1) * 100), 90); }
   assert.ok(Math.abs(e1.marginPct - p.margin_pct) < 25, "lucro próximo da meta (arredondamento)");
   assert.ok(pr.applyPricing("own") >= 3); assert.equal((d.prepare("SELECT price_cents FROM plans WHERE id='plan_start'").get() as any).price_cents, Math.round(e1.priceUsd * 100));
   assert.equal(pr.brlPrice(10, { ...p, usd_brl: 5 }), 49.9); assert.throws(() => pr.setPricing("cli", { margin_pct: 10 }), /proprietário|permiss/i); assert.throws(() => pr.setPricing("own", { usd_brl: 0 }), /inválido/);
-  pr.setPricing("own", { margin_pct: 100 }); assert.ok(pr.planEconomics(300).priceUsd > e1.priceUsd, "mais lucro = preço maior"); pr.setPricing("own", { margin_pct: 60 });
+  pr.setPricing("own", { margin_pct: 100 }); assert.ok(pr.planEconomics(150).priceUsd > e1.priceUsd, "mais lucro = preço maior"); pr.setPricing("own", { margin_pct: 60 });
   assert.equal(await pr.refreshRate("own", (async () => ({ ok: true, status: 200, json: async () => ({ result: "success", rates: { BRL: 5.5 } }) })) as any), 5.5);
   await assert.rejects(pr.refreshRate("own", (async () => { throw new Error("sem rede"); }) as any), /sem rede/); assert.equal(pr.getPricing().usd_brl, 5.5, "falha mantém o câmbio");
 });
