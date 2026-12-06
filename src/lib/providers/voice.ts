@@ -50,7 +50,7 @@ export async function synthesize(o: VoiceOpts): Promise<{ file: string; duration
 export async function testVoice(userId: string, provider: string, language = "pt-BR") {
   const p = resolve("voice", userId, provider);
   if (!p || p.id !== provider) throw notConfigured(`Voz: ${provider}`, "Testar conexão", [provider === "openai" ? "OPENAI_API_KEY" : "espeak-ng"], "Salve a chave ou instale o espeak-ng no servidor.");
-  const tmp = path.join(process.env.MEDIA_DIR ?? path.join(process.env.VERCEL ? "/tmp/social-manager" : path.join(process.cwd(), "data"), "media"), "_tests", `voice-${Date.now()}.${p.id === "local" ? "wav" : "mp3"}`);
+  const tmp = path.join(process.env.MEDIA_DIR ?? path.join(process.cwd(), "data", "media"), "_tests", `voice-${Date.now()}.${p.id === "local" ? "wav" : "mp3"}`);
   const r = await synthesize({ userId, text: "Teste de voz.", language, voice: p.id === "local" ? "m1" : "alloy", speed: 1, style: "neutra", out: tmp, provider });
   fs.rmSync(tmp, { force: true });
   return { model: p.model, seconds: Math.round(r.duration * 10) / 10 };
