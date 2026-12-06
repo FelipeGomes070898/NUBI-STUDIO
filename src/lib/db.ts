@@ -141,8 +141,12 @@ function migrate(db: DatabaseSync) {
     id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, channel_id TEXT NOT NULL REFERENCES channels(id) ON DELETE CASCADE, json TEXT NOT NULL, created_at TEXT NOT NULL);`);
   addCol(db, "plans", "max_videos_per_week", "INTEGER NOT NULL DEFAULT 7");
   addCol(db, "plans", "is_default", "INTEGER NOT NULL DEFAULT 0");
-  if (!(db.prepare("SELECT COUNT(*) n FROM plans").get() as { n: number }).n) // plano padrão generoso (editável no ADMIN): 1000 créditos/mês, 7 vídeos/semana, até 30 min
-    db.prepare("INSERT INTO plans(id,name,monthly_credits,max_duration_sec,max_ai_clips,max_resolution,price_cents,active,created_at,max_videos_per_week,is_default) VALUES('plan_generoso','Generoso',1000,1800,12,'1080P',NULL,1,?,7,1)").run(new Date().toISOString());
+  db.exec("CREATE TABLE IF NOT EXISTS pricing_settings (key TEXT PRIMARY KEY, value REAL NOT NULL)");
+  // 3 planos escalonados (7 → 21 → 63 vídeos/semana, créditos ×3 a cada degrau). Preços (USD, em centavos) saem do modelo de custo em /admin/plans.
+  const mk = db.prepare("INSERT OR IGNORE INTO plans(id,name,monthly_credits,max_duration_sec,max_ai_clips,max_resolution,price_cents,active,created_at,max_videos_per_week,is_default) VALUES(?,?,?,1800,12,'1080P',NULL,1,?,?,?)");
+  const t0 = new Date().toISOString(); const had = !!db.prepare("SELECT 1 FROM plans WHERE id='plan_start'").get();
+  mk.run("plan_start", "Iniciante", 300, t0, 7, 1); mk.run("plan_growth", "Crescimento", 900, t0, 21, 0); mk.run("plan_pro", "Profissional", 2700, t0, 63, 0);
+  if (!had) { db.prepare("UPDATE plans SET active=0, is_default=0 WHERE id='plan_generoso'").run(); db.prepare("UPDATE plans SET is_default=1 WHERE id='plan_start'").run(); }
   // Proprietário = e-mail definido em OWNER_EMAIL (nunca "o primeiro a se cadastrar")
   syncOwner(db);
   addCol(db, "channels", "youtube_account_id", "TEXT REFERENCES youtube_accounts(id) ON DELETE SET NULL");

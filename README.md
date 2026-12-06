@@ -82,6 +82,8 @@ Menu **Descobrir e remodelar canais** (`/discover`):
 Riscos: canais produzidos em massa e repetitivos podem ser tratados como "conteúdo inautêntico/reutilizado" e perder monetização; use voz, edição e comentário originais. Testado só contra stubs locais da API.
 
 
-## Plano generoso e créditos
+## Planos, créditos e preços
 
-Plano padrão **Generoso** (editável em ADMIN → Planos): **1000 créditos/mês**, até **7 vídeos por semana** (janela móvel de 7 dias) e **no máximo 30 min por vídeo**. Custo: **1 crédito por minuto** de vídeo (mínimo 1), cobrado ao criar o vídeo de forma idempotente; refazer uma etapa não cobra de novo. O crédito mensal é concedido uma vez por mês. O proprietário não tem limites. Custos de provedores externos (suas próprias chaves) são cobrados por eles, não em créditos.
+Três planos escalonados (a cada degrau, ×3): **Iniciante** (7 vídeos/semana, 300 créditos/mês), **Crescimento** (21/semana, 900) e **Profissional** (63/semana, 2700). Todos: vídeos de até 30 min, 1080P. Custo: **1 crédito por minuto** de vídeo, cobrado ao criar (idempotente); crédito mensal concedido uma vez por mês; o proprietário não tem limites.
+
+Preços: o ADMIN (em dólar) calcula custo de IA + servidor por crédito, aplica seu lucro e as taxas de pagamento e grava o preço do plano; o cliente vê em reais (câmbio atualizável pela API pública). Os custos unitários são **estimativas editáveis** — confirme com as faturas reais. Não há cobrança automática: o plano é atribuído pelo ADMIN.
