@@ -2,6 +2,7 @@ import { db, now, logSystem } from "./db";
 import { uid } from "./crypto";
 import { AppError, notConfigured } from "./errors";
 import { EP, ytJson, type Account } from "./youtube";
+import { estimateEligibility, LEVEL_RANK, type Eligibility, type Level } from "./eligibility";
 
 export type Candidate = {
   id: string; title: string; description: string; publishedAt: string; ageDays: number; country: string | null; url: string;
@@ -9,8 +10,10 @@ export type Candidate = {
   topVideos: { id: string; title: string; views: number; durationSec: number }[];
   /** Sinais públicos. NÃO confirmam monetização: status de monetização e horas de exibição são privados do dono do canal. */
   signals: string[];
+  /** Probabilidade deduzida de já ter atingido os requisitos do YPP (intervalo + suposições explícitas). */
+  eligibility: Eligibility;
 };
-export type SearchParams = { query: string; maxAgeDays: number | null; minSubs: number; region?: string; language?: string; limit: number };
+export type SearchParams = { query: string; maxAgeDays: number | null; minSubs: number; region?: string; language?: string; limit: number; minLevel?: Level };
 
 const chunk = <T,>(a: T[], n: number) => Array.from({ length: Math.ceil(a.length / n) }, (_, i) => a.slice(i * n, i * n + n));
 export function isoSeconds(d: string | undefined): number {
@@ -47,7 +50,7 @@ export async function searchCandidates(userId: string, p: SearchParams): Promise
       if (subs != null && subs >= 1000) signals.push("≥ 1.000 inscritos (um dos requisitos do YPP — não confirma monetização)");
       if (ageDays <= 30) signals.push(`criado há ${ageDays} dia(s)`);
       out.push({ id: it.id, title: it.snippet.title, description: (it.snippet.description ?? "").slice(0, 400), publishedAt: it.snippet.publishedAt, ageDays, country: it.snippet.country ?? null, url: `https://www.youtube.com/channel/${it.id}`,
-        subs, hiddenSubs: hidden, views, videos, viewsPerDay: Math.round(views / Math.max(1, ageDays)), viewsPerVideo: videos ? Math.round(views / videos) : null, shortsShare: null, topVideos: [], signals });
+        subs, hiddenSubs: hidden, views, videos, viewsPerDay: Math.round(views / Math.max(1, ageDays)), viewsPerVideo: videos ? Math.round(views / videos) : null, shortsShare: null, topVideos: [], signals, eligibility: estimateEligibility({ subs, totalViews: views, videos, sample: [], shortsShare: null }) });
       (out[out.length - 1] as Candidate & { _up?: string })._up = it.contentDetails?.relatedPlaylists?.uploads;
     }
   }
@@ -61,11 +64,13 @@ export async function searchCandidates(userId: string, p: SearchParams): Promise
       const v = await ytJson<{ items?: { id: string; snippet: { title: string }; statistics: { viewCount?: string }; contentDetails: { duration: string } }[] }>(acc, `${EP.api}/videos?part=snippet,statistics,contentDetails&id=${vids.join(",")}`, {}, "Ler vídeos do canal"); quota += 1;
       c.topVideos = (v.items ?? []).map((x) => ({ id: x.id, title: x.snippet.title, views: Number(x.statistics.viewCount ?? 0), durationSec: isoSeconds(x.contentDetails.duration) })).sort((a, b) => b.views - a.views).slice(0, 5);
       const all = v.items ?? []; if (all.length) c.shortsShare = Math.round((all.filter((x) => isoSeconds(x.contentDetails.duration) <= 60).length / all.length) * 100) / 100;
+      c.eligibility = estimateEligibility({ subs: c.subs, totalViews: c.views, videos: c.videos, sample: all.map((x) => ({ views: Number(x.statistics.viewCount ?? 0), durationSec: isoSeconds(x.contentDetails.duration) })), shortsShare: c.shortsShare });
     } catch (e) { logSystem("warn", "discovery", "videos", `Falha ao ler vídeos de ${c.id}: ${e instanceof Error ? e.message : e}`, { userId }); }
   }
+  const final = p.minLevel ? top.filter((c) => LEVEL_RANK[c.eligibility.level] >= LEVEL_RANK[p.minLevel!]) : top;
   const id = uid();
-  db().prepare("INSERT INTO discoveries(id,user_id,query,params_json,results_json,quota_units,created_at) VALUES(?,?,?,?,?,?,?)").run(id, userId, q, JSON.stringify(p), JSON.stringify(top), quota, now());
-  return { id, candidates: top, quota, note: "A API do YouTube não informa se um canal de terceiros é monetizado (dado privado do dono). Mostramos apenas sinais públicos; trate como hipótese." };
+  db().prepare("INSERT INTO discoveries(id,user_id,query,params_json,results_json,quota_units,created_at) VALUES(?,?,?,?,?,?,?)").run(id, userId, q, JSON.stringify(p), JSON.stringify(final), quota, now());
+  return { id, candidates: final, quota, note: "A API do YouTube não informa se um canal de terceiros é monetizado (dado privado do dono). A “probabilidade” é uma dedução a partir de números públicos (inscritos, views, duração) com retenção assumida; trate como hipótese." };
 }
 export const getDiscovery = (userId: string, id: string) => {
   const r = db().prepare("SELECT * FROM discoveries WHERE id=? AND user_id=?").get(id, userId) as { id: string; query: string; params_json: string; results_json: string; quota_units: number; created_at: string } | undefined;

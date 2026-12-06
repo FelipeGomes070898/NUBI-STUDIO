@@ -58,7 +58,7 @@ Variáveis: `APP_SECRET`, `APP_URL`, `MEDIA_DIR`, `DB_FILE`, `GOOGLE_CLIENT_ID`,
 
 ## Testes
 ```bash
-npm test             # 45 testes (unit + integração contra stubs locais)
+npm test             # 46 testes (unit + integração contra stubs locais)
 npm run test:render  # tsx scripts/render-smoke.ts [16:9|9:16|1:1] [24|30|60] — FFmpeg e voz reais
 npm run test:e2e     # Playwright sobre servidor de produção + stubs (48 verificações)
 tsx scripts/shots.ts # capturas de tela (saída em /tmp/claude-0/shots)

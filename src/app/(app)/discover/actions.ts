@@ -21,7 +21,7 @@ export async function searchAction(_: FormState, f: FormData): Promise<FormState
   const user = await requireUser(); let id: string;
   try {
     const age = str(f, "maxAge"); const r = await searchCandidates(user.id, { query: str(f, "query"), maxAgeDays: age === "any" ? null : Math.max(1, Math.min(365, Number(age) || 30)), minSubs: Math.max(0, Number(str(f, "minSubs")) || 0),
-      region: str(f, "region") || undefined, language: str(f, "language") || undefined, limit: Math.max(5, Math.min(25, Number(str(f, "limit")) || 15)) });
+      region: str(f, "region") || undefined, language: str(f, "language") || undefined, limit: Math.max(5, Math.min(25, Number(str(f, "limit")) || 15)), minLevel: (["possivel", "provavel", "alta"].includes(str(f, "minLevel")) ? str(f, "minLevel") : undefined) as "possivel" | "provavel" | "alta" | undefined });
     id = r.id;
   } catch (e) { return fail(e, "Buscar canais", user.id); }
   redirect(`/discover?d=${id}`);

@@ -352,12 +352,27 @@ test("Descoberta: busca oficial, filtro por idade real, sinais públicos (nunca 
   assert.equal(c1.subs, 1500); assert.equal(c2.subs, null); assert.equal(c2.hiddenSubs, true);
   assert.ok(c1.signals.some((x) => /não confirma monetização/.test(x))); assert.ok(!c2.signals.some((x) => /1\.000/.test(x)));
   assert.ok(!("monetized" in c1) && !("monetizado" in c1), "o sistema nunca afirma que o canal é monetizado"); assert.match(r.note, /não informa/);
+  assert.equal(c1.eligibility.level, "provavel"); assert.ok(c1.eligibility.hoursLow! < 4000 && c1.eligibility.hoursHigh! >= 4000); assert.equal(c2.eligibility.level, "baixa");
   assert.equal(c1.topVideos[0].views, 90000); assert.equal(c1.shortsShare, 0.67, "2 de 3 vídeos têm ≤ 60 s");
   assert.ok(c1.viewsPerDay >= 20000); assert.equal(r.candidates[0].id, "C_NEW1", "ordenado por views/dia");
   assert.equal(r.quota, 100 + 1 + 2 * 2, "cota = busca(100) + channels(1) + 2 por canal");
   const min = await dc.searchCandidates("u1", { query: "espaço", maxAgeDays: 30, minSubs: 1000, limit: 10 }); assert.deepEqual(min.candidates.map((c) => c.id), ["C_NEW1"]);
+  const lv = await dc.searchCandidates("u1", { query: "espaço", maxAgeDays: 30, minSubs: 0, limit: 10, minLevel: "provavel" }); assert.deepEqual(lv.candidates.map((c) => c.id), ["C_NEW1"], "filtro por probabilidade mínima");
   const any = await dc.searchCandidates("u1", { query: "espaço", maxAgeDays: null, minSubs: 0, limit: 10 }); assert.equal(any.candidates.length, 4); assert.equal(S.state.lastSearch.publishedAfter, undefined);
   assert.ok(dc.getDiscovery("u1", r.id)); assert.equal(dc.getDiscovery("u2", r.id), undefined, "outro usuário não vê a busca"); void db;
+});
+test("Elegibilidade deduzida: critérios públicos → probabilidade com intervalo e suposições explícitas (nunca confirmação)", async () => {
+  const { estimateEligibility: est, YPP, RETENTION } = await import("../src/lib/eligibility.ts");
+  // exemplo do dono: 1.000 inscritos e 100 mil views em um vídeo de 8 min
+  const ex = est({ subs: 1000, totalViews: 100_000, videos: 1, sample: [{ views: 100_000, durationSec: 480 }], shortsShare: 0 });
+  assert.equal(ex.hoursLow, Math.round((100_000 * 480 * RETENTION.low) / 3600)); assert.equal(ex.hoursHigh, Math.round((100_000 * 480 * RETENTION.high) / 3600));
+  assert.equal(ex.level, "provavel", "faixa 3.333–8.000 h cruza a meta de 4.000 h: provável, não certeza"); assert.ok(ex.basis.some((b) => /não confirma monetização/.test(b)) && ex.basis.some((b) => /retenção assumida/.test(b)));
+  assert.equal(est({ subs: 2000, totalViews: 2_000_000, videos: 40, sample: [{ views: 50_000, durationSec: 480 }], shortsShare: 0 }).level, "alta");
+  assert.equal(est({ subs: 1500, totalViews: 20_000_000, videos: 300, sample: [{ views: 90_000, durationSec: 45 }], shortsShare: 1 }).level, "alta", "Shorts: views acima de 10 mi");
+  assert.equal(est({ subs: null, totalViews: 2_000_000, videos: 40, sample: [{ views: 50_000, durationSec: 480 }], shortsShare: 0 }).level, "possivel", "inscritos ocultos limitam a confiança");
+  assert.equal(est({ subs: 300, totalViews: 5000, videos: 4, sample: [{ views: 2000, durationSec: 480 }], shortsShare: 0 }).level, "baixa");
+  assert.equal(est({ subs: 1200, totalViews: 5000, videos: 4, sample: [{ views: 2000, durationSec: 480 }], shortsShare: 0 }).level, "possivel", "inscritos ok, mas horas insuficientes");
+  assert.equal(est({ subs: null, totalViews: 0, videos: 0, sample: [], shortsShare: null }).level, "sem_dado"); assert.equal(YPP.ads.hours, 4000);
 });
 test("Remodelagem: análise + plano com filtro anti-cópia (nome e títulos), rascunho, isolamento e revisão com dados reais", async () => {
   const { db } = await L(); const dc = await import("../src/lib/discovery.ts"); const rm = await import("../src/lib/remodel.ts");

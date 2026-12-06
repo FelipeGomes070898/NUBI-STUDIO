@@ -36,7 +36,7 @@ export type Plan = {
   removed?: { names: string[]; titles: string[] };
 };
 
-const brief = (c: Candidate) => ({ nome: c.title, descricao: c.description, criadoHaDias: c.ageDays, inscritos: c.subs, visualizacoes: c.views, videos: c.videos, viewsPorDia: c.viewsPerDay, viewsPorVideo: c.viewsPerVideo, parcelaShorts: c.shortsShare, maisVistos: c.topVideos.map((v) => ({ titulo: v.title, views: v.views, duracaoSeg: v.durationSec })) });
+const brief = (c: Candidate) => ({ nome: c.title, descricao: c.description, criadoHaDias: c.ageDays, inscritos: c.subs, visualizacoes: c.views, videos: c.videos, viewsPorDia: c.viewsPerDay, viewsPorVideo: c.viewsPerVideo, parcelaShorts: c.shortsShare, elegibilidadeYPPDeduzida: { nivel: c.eligibility.level, horasEstimadas: [c.eligibility.hoursLow, c.eligibility.hoursHigh], base: c.eligibility.basis }, maisVistos: c.topVideos.map((v) => ({ titulo: v.title, views: v.views, duracaoSeg: v.durationSec })) });
 
 /** Analisa por que o canal funciona e propõe uma IDEIA NOVA (transformação), nunca uma cópia. */
 export async function analyzeReference(c: Ctx, a: { source: Candidate; similar: Candidate[]; language: string }) {
