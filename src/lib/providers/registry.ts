@@ -1,3 +1,4 @@
+import { classifyModel, compatible, KIND_LABEL, MODALITY_LABEL } from "./modality";
 import { execFileSync } from "node:child_process";
 import { db, now } from "../db";
 import { decrypt, encrypt, uid } from "../crypto";
@@ -6,13 +7,14 @@ export type Kind = "ai" | "image" | "video" | "voice";
 export const TABLE: Record<Kind, string> = { ai: "ai_providers", image: "image_providers", video: "video_providers", voice: "voice_providers" };
 
 export type CatalogItem = { id: string; label: string; needsKey: boolean; envKey?: string; defaultModel: string; models: string[]; note?: string; local?: boolean; custom?: boolean };
-const GATEWAY = (what: string): CatalogItem => ({ id: "gateway", label: "Gateway de terceiros (compatível com OpenAI)", needsKey: true, defaultModel: "", models: [], custom: true,
+const GATEWAY = (what: string, id = "gateway", n = ""): CatalogItem => ({ id, label: `Gateway de terceiros${n} (compatível com OpenAI)`, needsKey: true, defaultModel: "", models: [], custom: true,
   note: `Qualquer serviço que fale o protocolo OpenAI (APIPROMAX, OpenRouter, etc.): informe nome, URL base (normalmente termina em /v1; confira na documentação do gateway), chave e o ID exato do modelo. Use "Listar modelos" para ver os modelos que o gateway oferece para ${what}.` });
 export const CATALOG: Record<Kind, CatalogItem[]> = {
   ai: [
     { id: "anthropic", label: "Anthropic (Claude)", needsKey: true, envKey: "ANTHROPIC_API_KEY", defaultModel: "claude-sonnet-5-5", models: ["claude-sonnet-5-5", "claude-opus-5-5", "claude-haiku-5-5"] },
     { id: "openai", label: "OpenAI", needsKey: true, envKey: "OPENAI_API_KEY", defaultModel: "gpt-4o", models: ["gpt-4o", "gpt-4o-mini", "gpt-4.1"], note: "Digite qualquer modelo de chat disponível na sua conta." },
     GATEWAY("texto (ex.: modelos Gemini)"),
+    GATEWAY("texto (um segundo gateway, ex.: Groq)", "gateway2", " 2"),
   ],
   image: [
     { id: "openai", label: "OpenAI Images", needsKey: true, envKey: "OPENAI_API_KEY", defaultModel: "gpt-image-1", models: ["gpt-image-1", "dall-e-3"] },
@@ -79,6 +81,8 @@ export function saveProvider(kind: Kind, userId: string, f: { provider: string; 
     if (!f.model?.trim()) throw new Error("Informe o ID do modelo (use Listar modelos depois de salvar, se não souber).");
     if (!f.apiKey && !ex?.api_key_enc) throw new Error("Informe a chave de API do gateway.");
   }
+  if (f.model?.trim() && kind !== "video" && !c.local && !compatible(kind, f.model.trim()))
+    throw new Error(`O modelo "${f.model.trim()}" é de ${MODALITY_LABEL[classifyModel(f.model.trim())]}, não de ${KIND_LABEL[kind]}. Escolha um modelo de ${KIND_LABEL[kind]} (use Listar modelos: a lista já mostra só os compatíveis).`);
   const opts = { ...(ex?.options_json ? JSON.parse(ex.options_json) : {}), ...(f.name ? { name: f.name.slice(0, 40) } : {}), ...(f.i2vModel !== undefined ? { i2vModel: f.i2vModel.trim().slice(0, 80) } : {}) };
   const key = f.apiKey ? encrypt(f.apiKey) : ex?.api_key_enc ?? null; // vazio mantém a chave atual
   if (f.makeDefault) db().prepare(`UPDATE ${t} SET is_default=0 WHERE user_id=?`).run(userId);

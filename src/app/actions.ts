@@ -4,12 +4,13 @@ import path from "node:path";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
-import { audit, db, now, syncOwner } from "@/lib/db";
+import { audit, db, now, syncOwner, authBlocked, EPHEMERAL_MSG } from "@/lib/db";
 import { hashPassword, uid, verifyPassword } from "@/lib/crypto";
 import { createSession, destroySession, ownedChannel, requireUser } from "@/lib/auth";
 import { generateChannelPackage, generateSyllabus, PRESETS, type Identity, type Metadata } from "@/lib/ai-tasks";
 import { createCharacter, deleteCharacter, getCharacter } from "@/lib/characters";
 import { startSceneClip, retrySceneClip } from "@/lib/scene";
+import { filterModels, KIND_LABEL } from "@/lib/providers/modality";
 import { authorizeVideo, refundVideo } from "@/lib/plans";
 import { AppError, toView, notConfigured, httpJson, type ErrView } from "@/lib/errors";
 import { errQuery } from "@/lib/flash";
@@ -34,6 +35,7 @@ const back = (p: string, v?: ErrView, ok?: string): never => redirect(`${p}${p.i
 
 // ---------- conta ----------
 export async function register(_: FormState, f: FormData): Promise<FormState> {
+  if (authBlocked()) return { error: EPHEMERAL_MSG };
   const email = str(f, "email").toLowerCase(), pw = str(f, "password");
   if (!/^\S+@\S+\.\S+$/.test(email)) return { error: "E-mail inválido." };
   if (pw.length < 8) return { error: "Senha precisa ter ao menos 8 caracteres." };
@@ -45,6 +47,7 @@ export async function register(_: FormState, f: FormData): Promise<FormState> {
   redirect("/");
 }
 export async function login(_: FormState, f: FormData): Promise<FormState> {
+  if (authBlocked()) return { error: EPHEMERAL_MSG };
   const email = str(f, "email").toLowerCase();
   const u = db().prepare("SELECT id,password_hash,status FROM users WHERE email=?").get(email) as { id: string; password_hash: string; status: string } | undefined;
   if (!u || !verifyPassword(str(f, "password"), u.password_hash)) return { error: "E-mail ou senha incorretos." };
@@ -161,16 +164,17 @@ export async function saveProviderForm(f: FormData) {
 /** Lista os modelos que o gateway oferece (GET {base}/models) e guarda para sugestão. */
 export async function syncModelsForm(f: FormData) {
   const user = await requireUser(); const kind = str(f, "kind") as Kind, p = str(f, "provider");
-  let n = 0;
+  let n = 0, hid = 0;
   try {
     const r = resolve(kind, user.id, p, true);
     if (!r || r.id !== p || !r.baseUrl || !r.apiKey) throw notConfigured("Gateway", "Listar modelos", ["URL base", "chave de API"], "Salve nome, URL base, modelo e chave primeiro.");
     const j = await httpJson<{ data?: { id: string }[] }>(apiUrl(r.baseUrl, "/models"), { headers: { authorization: `Bearer ${r.apiKey}` }, timeoutMs: 30_000 }, { what: "Listar modelos", integration: `Gateway ${r.label}` });
     const ids = (j.data ?? []).map((m) => m.id).filter(Boolean);
     if (!ids.length) throw new AppError({ what: "Listar modelos", why: "O gateway respondeu, mas sem lista de modelos (/models).", integration: `Gateway ${r.label}`, fix: "Digite o ID do modelo manualmente conforme a documentação do gateway.", retryable: false });
-    setModels(kind, user.id, p, ids); n = ids.length;
+    const fm = filterModels(kind, ids); if (!fm.ok.length) throw new AppError({ what: "Listar modelos", why: `O gateway lista ${ids.length} modelos, mas nenhum é de ${KIND_LABEL[kind]}.`, integration: `Gateway ${r.label}`, fix: "Use este gateway para outro tipo (texto, imagem ou voz) ou digite o ID do modelo manualmente.", retryable: false });
+    setModels(kind, user.id, p, fm.ok); n = fm.ok.length; hid = fm.hidden.length;
   } catch (e) { if (e instanceof Error && e.message === "NEXT_REDIRECT") throw e; back("/settings/providers", toView(e, { what: "Listar modelos", integration: `Provedor ${p}`, userId: user.id })); }
-  back("/settings/providers", undefined, `${n} modelos encontrados. Escolha na lista do campo Modelo.`);
+  back("/settings/providers", undefined, `${n} modelos de ${KIND_LABEL[kind]} encontrados${hid ? ` (${hid} ocultos por serem de outro tipo: voz, transcrição, moderação, embeddings ou imagem)` : ""}. Escolha na lista do campo Modelo.`);
 }
 export async function removeProviderForm(f: FormData) {
   const user = await requireUser(); removeProvider(str(f, "kind") as Kind, user.id, str(f, "provider"));

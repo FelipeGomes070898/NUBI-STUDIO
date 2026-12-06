@@ -8,6 +8,9 @@ const g = globalThis as unknown as { __db?: DatabaseSync };
 /** Pasta de dados. Na Vercel o disco do projeto é somente leitura (só /tmp é gravável e é EFÊMERO: dados somem). Para uso real, rode em servidor com disco persistente. */
 export const dataDir = () => (process.env.VERCEL ? "/tmp/social-manager" : path.join(process.cwd(), "data"));
 export const isEphemeralHost = () => !!process.env.VERCEL;
+/** Em host efêmero (Vercel) o login não se mantém (cada instância tem um /tmp próprio). Bloqueia com aviso claro em vez de erro 500. ALLOW_EPHEMERAL=1 libera só para demonstração. */
+export const authBlocked = () => isEphemeralHost() && process.env.ALLOW_EPHEMERAL !== "1";
+export const EPHEMERAL_MSG = "Ambiente efêmero (Vercel): contas e dados não são mantidos aqui. Use a versão publicada no Railway/servidor com volume persistente (veja docs/DEPLOY.md).";
 function open(): DatabaseSync {
   const file = process.env.DB_FILE
     ? (path.isAbsolute(process.env.DB_FILE) ? process.env.DB_FILE : path.join(dataDir(), process.env.DB_FILE))

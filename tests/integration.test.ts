@@ -438,4 +438,31 @@ test("Preços: 3 planos escalonados (7/21/63 por semana, créditos ×3), custo, 
   await assert.rejects(pr.refreshRate("own", (async () => { throw new Error("sem rede"); }) as any), /sem rede/); assert.equal(pr.getPricing().usd_brl, 5.5, "falha mantém o câmbio");
 });
 
+test("Modalidade: Whisper/Orpheus/guard/embeddings não viram Texto; nenhum modelo vira Vídeo pelo nome; gateway rejeita modelo de outro tipo", async () => {
+  const m = await import("../src/lib/providers/modality.ts"); const { reg, db } = await L();
+  const c = m.classifyModel;
+  assert.equal(c("whisper-large-v3-turbo"), "stt"); assert.equal(c("whisper-large-v3"), "stt"); assert.equal(c("canopylabs/orpheus-arabic-saudi"), "voice"); assert.equal(c("canopylabs/orpheus-v1-english"), "voice"); assert.equal(c("tts-1-hd"), "voice");
+  assert.equal(c("meta-llama/llama-prompt-guard-2-22m"), "moderation"); assert.equal(c("openai/gpt-oss-safeguard-20b"), "moderation"); assert.equal(c("text-embedding-3-small"), "embedding");
+  assert.equal(c("gemini-3.1-flash-image"), "image"); assert.equal(c("openai/gpt-oss-120b"), "text"); assert.equal(c("openai/gpt-oss-20b"), "text"); assert.equal(c("qwen/qwen3.8-27b"), "text"); assert.equal(c("gemini-3-flash"), "text");
+  for (const id of ["veo-3", "sora-2", "wan3.0-video-prime", "gemini-3.7-flash", "some-video-model", "allam-2-7b"]) assert.notEqual(c(id) as string, "video", "nunca 'vídeo' por heurística de nome");
+  const ids = ["gemini-3-flash", "whisper-large-v3", "canopylabs/orpheus-v1-english", "meta-llama/llama-prompt-guard-2-86m", "gemini-3.1-flash-image", "text-embedding-3-small"];
+  const t = m.filterModels("ai", ids); assert.deepEqual(t.ok, ["gemini-3-flash"]); assert.equal(t.hidden.length, 5);
+  assert.deepEqual(m.filterModels("image", ids).ok, ["gemini-3.1-flash-image"]); assert.deepEqual(m.filterModels("voice", ids).ok, ["canopylabs/orpheus-v1-english"]); assert.deepEqual(m.filterModels("video", ids).ok, [], "vídeo nunca vem de /models");
+  db.db().prepare("INSERT OR IGNORE INTO users(id,email,password_hash,created_at) VALUES('mod','mod@t.test','x',?)").run(new Date().toISOString());
+  assert.throws(() => reg.saveProvider("ai", "mod", { provider: "gateway", baseUrl: "https://api.groq.com/openai/v1", apiKey: "k", model: "whisper-large-v3-turbo", name: "Groq" }), /transcrição/);
+  assert.throws(() => reg.saveProvider("ai", "mod", { provider: "gateway", baseUrl: "https://api.groq.com/openai/v1", apiKey: "k", model: "canopylabs/orpheus-arabic-saudi", name: "Groq" }), /voz/);
+  reg.saveProvider("ai", "mod", { provider: "gateway", baseUrl: "https://api.apipromax.com.br/v1", apiKey: "k", model: "gemini-3-flash", name: "APIPROMAX" });
+  reg.saveProvider("ai", "mod", { provider: "gateway2", baseUrl: "https://api.groq.com/openai/v1", apiKey: "k2", model: "openai/gpt-oss-120b", name: "Groq" });
+  assert.deepEqual(reg.listUsable("ai", "mod").filter((x) => x.id.startsWith("gateway")).map((x) => x.label).sort(), ["APIPROMAX (gateway)", "Groq (gateway)"], "dois gateways de texto ao mesmo tempo");
+});
+
+test("Ambiente efêmero (Vercel): login/cadastro bloqueados com aviso (sem erro 500); ALLOW_EPHEMERAL libera", async () => {
+  const { db } = await L(); const was = process.env.VERCEL;
+  try {
+    delete process.env.VERCEL; assert.equal(db.authBlocked(), false);
+    process.env.VERCEL = "1"; assert.equal(db.authBlocked(), true); assert.match(db.EPHEMERAL_MSG, /Railway/); assert.equal(db.dataDir(), "/tmp/social-manager");
+    process.env.ALLOW_EPHEMERAL = "1"; assert.equal(db.authBlocked(), false);
+  } finally { delete process.env.ALLOW_EPHEMERAL; if (was === undefined) delete process.env.VERCEL; else process.env.VERCEL = was; }
+});
+
 test("teardown", async () => { await S.close(); });
