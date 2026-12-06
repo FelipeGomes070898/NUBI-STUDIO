@@ -8,6 +8,7 @@ import { NO_LLM_FIX } from "./providers/llm";
 import { generateImage, orientationOf } from "./providers/image";
 import { synthesize } from "./providers/voice";
 import { generateClip } from "./providers/video";
+import { getCharacter, identityLock, characterRefFile, AI_DISCLOSURE_PT } from "./characters";
 import { FORMATS, renderVideo, validateMp4, type RenderScene } from "./render";
 import { makeThumbnails } from "./thumbs";
 import { registerAsset, workDir, assetFile, getAsset } from "./storage";
@@ -19,7 +20,7 @@ export type VideoOptions = {
   language: string; aspect: "16:9" | "9:16" | "1:1"; fps: 24 | 30 | 60; durationSec: number; visualStyle: string;
   voiceProvider?: string; voice: string; speed: number; voiceStyle: string; subtitles: boolean; music: "none" | "ambient"; sfx: boolean; imageProvider?: string; aiProvider?: string;
   /** Clipes de vídeo por IA (opcional; 0 = nenhum). Gera só nas cenas-chave, para controlar custo. */
-  aiClips?: number; clipResolution?: "480P" | "720P" | "1080P"; videoProvider?: string;
+  preset?: string; characterId?: string; aiClips?: number; clipResolution?: "480P" | "720P" | "1080P"; videoProvider?: string;
 };
 export const STAGES: [string, string][] = [
   ["researching", "Pesquisando"], ["writing_script", "Escrevendo roteiro"], ["planning", "Planejando cenas"], ["generating_images", "Gerando imagens"],
@@ -91,7 +92,7 @@ async function runJob(jobId: string, videoId: string) {
     let script = v.script;
     if (!script) {
       const words = Math.round(o.durationSec * 2.6 * o.speed);
-      const r = await writeScript(ctx, { niche: ch.niche, language: o.language, topic: v.topic, research, words });
+      const r = await writeScript(ctx, { niche: ch.niche, language: o.language, topic: v.topic, research, words, preset: o.preset });
       script = r.script;
       db().prepare("UPDATE videos SET script=? WHERE id=?").run(script, videoId);
       db().prepare("INSERT INTO scripts(id,video_id,version,source,body,created_at) VALUES(?,?,1,'ai',?,?)").run(uid(), videoId, script, now());
@@ -117,6 +118,7 @@ async function runJob(jobId: string, videoId: string) {
     else {
       if (hasLLM) { try { metadata = await generateMetadata(ctx, { niche: ch.niche, language: o.language, topic: v.topic, script, durationSec: o.durationSec }); } catch { metadata = basicMetadata(v.topic, script); } }
       else metadata = basicMetadata(v.topic, script);
+      if (o.characterId && getCharacter(userId, o.characterId)) { metadata.aiDisclosure = AI_DISCLOSURE_PT; if (!metadata.description.includes(AI_DISCLOSURE_PT)) metadata.description += `\n\n${AI_DISCLOSURE_PT}`; }
       db().prepare("UPDATE videos SET metadata_json=? WHERE id=?").run(JSON.stringify(metadata), videoId);
     }
 
@@ -164,8 +166,10 @@ async function runJob(jobId: string, videoId: string) {
         if (s.video_asset_id && getAsset(s.video_asset_id)) { done++; return; }
         const secs = (getAsset(s.audio_asset_id)?.duration ?? 5) + 1;
         const out = path.join(dir, `clip_ai_${s.n}.mp4`);
-        const prompt = `${s.video_prompt || s.image_prompt}. Style: ${o.visualStyle}. No text, no watermarks.`;
-        const r = await generateClip({ userId, channelId: ch.id, prompt, durationSec: secs, resolution: o.clipResolution ?? "480P", aspect: o.aspect, out, provider: o.videoProvider,
+        const chr = getCharacter(userId, o.characterId);
+        const base = `${s.video_prompt || s.image_prompt}. Style: ${o.visualStyle}. No text, no watermarks.`;
+        const prompt = chr ? `${identityLock(chr)}\n\n${base}` : base;
+        const r = await generateClip({ userId, channelId: ch.id, prompt, durationSec: secs, resolution: o.clipResolution ?? "480P", aspect: o.aspect, out, provider: o.videoProvider, imageFile: chr?.ref_asset_id ? characterRefFile(chr) : null,
           taskId: s.video_task_id, onTask: (t) => db().prepare("UPDATE scenes SET video_task_id=? WHERE id=?").run(t, s.id) });
         const id = registerAsset({ userId, channelId: ch.id, videoId, kind: "scene_clip", file: r.file, source: `ai:${r.model}`, meta: { scene: s.n, prompt, seconds: r.seconds, taskId: r.taskId } });
         db().prepare("UPDATE scenes SET video_asset_id=? WHERE id=?").run(id, s.id);

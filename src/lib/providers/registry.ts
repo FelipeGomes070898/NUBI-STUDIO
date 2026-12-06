@@ -69,7 +69,7 @@ export function resolve(kind: Kind, userId: string, preferred?: string | null, s
   return all.find((p) => p.source !== "local") ?? all[0] ?? null;
 }
 
-export function saveProvider(kind: Kind, userId: string, f: { provider: string; apiKey?: string; model?: string; baseUrl?: string; makeDefault?: boolean; name?: string }) {
+export function saveProvider(kind: Kind, userId: string, f: { provider: string; apiKey?: string; model?: string; baseUrl?: string; makeDefault?: boolean; name?: string; i2vModel?: string }) {
   const c = CATALOG[kind].find((x) => x.id === f.provider);
   if (!c) throw new Error("Provedor desconhecido.");
   const t = TABLE[kind];
@@ -79,7 +79,7 @@ export function saveProvider(kind: Kind, userId: string, f: { provider: string; 
     if (!f.model?.trim()) throw new Error("Informe o ID do modelo (use Listar modelos depois de salvar, se não souber).");
     if (!f.apiKey && !ex?.api_key_enc) throw new Error("Informe a chave de API do gateway.");
   }
-  const opts = { ...(ex?.options_json ? JSON.parse(ex.options_json) : {}), ...(f.name ? { name: f.name.slice(0, 40) } : {}) };
+  const opts = { ...(ex?.options_json ? JSON.parse(ex.options_json) : {}), ...(f.name ? { name: f.name.slice(0, 40) } : {}), ...(f.i2vModel !== undefined ? { i2vModel: f.i2vModel.trim().slice(0, 80) } : {}) };
   const key = f.apiKey ? encrypt(f.apiKey) : ex?.api_key_enc ?? null; // vazio mantém a chave atual
   if (f.makeDefault) db().prepare(`UPDATE ${t} SET is_default=0 WHERE user_id=?`).run(userId);
   if (ex) db().prepare(`UPDATE ${t} SET api_key_enc=?, model=?, base_url=?, options_json=?, is_default=CASE WHEN ? THEN 1 ELSE is_default END, status='untested', updated_at=? WHERE id=?`)

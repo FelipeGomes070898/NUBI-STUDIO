@@ -292,4 +292,51 @@ test("Admin: suspender/reativar (derruba sessões), plano, créditos auditáveis
   assert.ok(m.recentAudit.some((a) => a.action === "admin.credits") && m.recentAudit.some((a) => a.action === "admin.user.suspended"));
   const det = ad.userDetail("own", "cli")!; assert.equal(det.credits, 70); assert.equal(det.ledger.length, 2);
 });
+test("Personagens: validação de imagem pelos bytes, consentimento obrigatório, isolamento entre usuários e remoção", async () => {
+  const { db } = await L(); const ch = await import("../src/lib/characters.ts");
+  const png = (n: string) => { const f = path.join(tmp, n); execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", "gradients=s=800x1000:seed=5", "-frames:v", "1", f]); return fs.readFileSync(f); };
+  const base = { name: "Luciano ZEEN", description: "senhor idoso, barba branca", wardrobe: "terno cinza", consent: true };
+  await assert.rejects(() => ch.createCharacter("u1", { ...base, consent: false, image: png("c1.png") }), /autorização|fictício/);
+  await assert.rejects(() => ch.createCharacter("u1", { ...base, image: Buffer.from("isto não é imagem, só texto renomeado .png") }), /não é uma imagem/);
+  await assert.rejects(() => ch.createCharacter("u1", { ...base, name: "x", image: png("c2.png") }), /nome/i);
+  await assert.rejects(() => ch.createCharacter("u1", { ...base, image: Buffer.alloc(ch.MAX_REF_BYTES + 1, 1) }), /8 MB/);
+  assert.equal(ch.sniffImage(png("c3.png")), "png");
+  const id = await ch.createCharacter("u1", { ...base, image: png("c4.png"), voice: "m3" });
+  const c = ch.getCharacter("u1", id)!; assert.equal(c.name, "Luciano ZEEN"); assert.ok(fs.existsSync(ch.characterRefFile(c)));
+  assert.equal(ch.getCharacter("u2", id), undefined, "outro usuário não enxerga o personagem"); assert.equal(ch.listCharacters("u2").length, 0);
+  assert.match(ch.identityLock(c), /exact same character/); assert.match(ch.identityLock(c), /terno cinza/);
+  const file = ch.characterRefFile(c); ch.deleteCharacter("u2", id); assert.ok(ch.getCharacter("u1", id), "u2 não remove personagem alheio");
+  ch.deleteCharacter("u1", id); assert.equal(ch.getCharacter("u1", id), undefined); assert.ok(!fs.existsSync(file));
+  void db;
+});
+test("Cena com personagem: imagem de referência vai ao provedor (i2v), job assíncrono conclui com asset rotulado como IA, falha informa e retoma sem nova tarefa", async () => {
+  const { reg, st } = await L(); const ch = await import("../src/lib/characters.ts"); const sc = await import("../src/lib/scene.ts"); process.env.VIDEO_POLL_MS = "5";
+  const f = path.join(tmp, "ref.png"); execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", "gradients=s=600x800:seed=9", "-frames:v", "1", f]);
+  const cid = await ch.createCharacter("u1", { name: "Apresentador", description: "d", wardrobe: "w", consent: true, image: fs.readFileSync(f) });
+  reg.saveProvider("video", "u1", { provider: "dashscope", name: "APIPROMAX", apiKey: "sk-ds-good", baseUrl: `${S.url}/ds`, model: "wan3.0-video-prime", i2vModel: "wan3.0-i2v-prime" });
+  assert.throws(() => sc.startSceneClip("u1", { prompt: "curto", aspect: "9:16", durationSec: 10, resolution: "480P" }), /mínimo/);
+  assert.throws(() => sc.startSceneClip("u2", { characterId: cid, prompt: "uma cena longa o suficiente", aspect: "9:16", durationSec: 10, resolution: "480P" }), /Personagem não encontrado|provedor de vídeo/);
+  const wait = async (id: string) => { for (let i = 0; i < 400; i++) { const r = sc.getSceneClip("u1", id)!; if (r.status === "done" || r.status === "failed") return r; await new Promise((x) => setTimeout(x, 25)); } throw new Error("timeout"); };
+  const id = sc.startSceneClip("u1", { characterId: cid, prompt: "O senhor entra na biblioteca e sorri. Falando em português.", aspect: "9:16", durationSec: 10, resolution: "480P" });
+  const r = await wait(id); assert.equal(r.status, "done", r.error_json ?? "");
+  assert.equal(S.state.ds.last.hasImg, true, "imagem de referência enviada como data URI"); assert.equal(S.state.ds.last.model, "wan3.0-i2v-prime", "usa o modelo imagem→vídeo configurado");
+  assert.match(S.state.ds.last.prompt, /exact same character/); assert.match(S.state.ds.last.prompt, /biblioteca/);
+  const a = st.getAsset(r.asset_id)!; assert.equal(a.kind, "scene_clip"); assert.match(a.source!, /^ai:/); assert.match(a.meta_json!, /aiGenerated/);
+  assert.equal(sc.getSceneClip("u2", id), undefined, "isolamento");
+  S.state.ds.failPrompt = "BLOQUEIO";
+  const bad = await wait(sc.startSceneClip("u1", { prompt: "cena com BLOQUEIO de moderação", aspect: "16:9", durationSec: 5, resolution: "480P" }));
+  assert.equal(bad.status, "failed"); assert.match(JSON.parse(bad.error_json!).why, /DataInspectionFailed/); const tasks = S.state.ds.created;
+  S.state.ds.failPrompt = undefined; sc.retrySceneClip("u1", bad.id); const again = await wait(bad.id);
+  assert.equal(again.status, "failed", "a tarefa já criada continua falhando (retomada, não nova tarefa)"); assert.equal(S.state.ds.created, tasks, "retry reaproveita o task_id: sem nova cobrança");
+});
+test("Presets de conteúdo e estrutura de curso", async () => {
+  const { reg } = await L(); const ai = await import("../src/lib/ai-tasks.ts");
+  reg.saveProvider("ai", "u1", { provider: "openai", apiKey: "sk-good", baseUrl: S.url, model: "gpt-x", makeDefault: true });
+  const research = { facts: [], hypotheses: [], unverifiedNote: "", angle: "x" } as never;
+  for (const [k, re] of [["didyouknow", /Você sabia|gancho forte/], ["course", /objetivo da aula/], ["story", /presunção de inocência/]] as const) {
+    await ai.writeScript({ userId: "u1" }, { niche: "n", language: "pt-BR", topic: "t", research, words: 100, preset: k }); assert.match(S.state.lastScriptPrompt, re, k);
+  }
+  const sy = await ai.generateSyllabus({ userId: "u1" }, { topic: "Fotografia", audience: "iniciantes", language: "pt-BR", lessons: 3, minutesPerLesson: 5 });
+  assert.equal(sy.modules.reduce((n, m) => n + m.lessons.length, 0), 3);
+});
 test("teardown", async () => { await S.close(); });

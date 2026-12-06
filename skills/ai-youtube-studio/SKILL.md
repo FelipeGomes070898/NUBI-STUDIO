@@ -58,9 +58,9 @@ Variáveis: `APP_SECRET`, `APP_URL`, `MEDIA_DIR`, `DB_FILE`, `GOOGLE_CLIENT_ID`,
 
 ## Testes
 ```bash
-npm test             # 40 testes (unit + integração contra stubs locais)
+npm test             # 43 testes (unit + integração contra stubs locais)
 npm run test:render  # tsx scripts/render-smoke.ts [16:9|9:16|1:1] [24|30|60] — FFmpeg e voz reais
-npm run test:e2e     # Playwright sobre servidor de produção + stubs (38 verificações)
+npm run test:e2e     # Playwright sobre servidor de produção + stubs (43 verificações)
 tsx scripts/shots.ts # capturas de tela (saída em /tmp/claude-0/shots)
 ```
 **Atenção:** Google/OpenAI/Anthropic foram testados só contra **stubs locais** (`tests/stubs.ts`) que imitam os protocolos. Isso valida o código, **não** substitui teste com credenciais reais. Ao rodar `next build`, `scripts/` e `tests/` ficam fora do tsconfig. Mate servidores residuais (`pkill -f next-server`) antes de reexecutar o E2E.
@@ -70,6 +70,9 @@ Provedor `gateway` (ai/image/voice) no `CATALOG`: nome + URL base + chave + mode
 
 ## SOCIAL MANAGER (marca) / ADMIN
 Marca SOCIAL MANAGER (STUDIO=clientes, ADMIN=proprietário). `users.role/status/plan_id`, tabelas `plans` e `credit_ledger`. `OWNER_EMAIL` define o proprietário (`syncOwner`). `src/lib/admin.ts` valida `assertOwner` no banco em toda função; telas em `src/app/admin/*`; ações em `src/app/admin/actions.ts`. Receita/custo em dinheiro = "sem dado" até haver pagamento/preços. Pendentes: enforcement de créditos/planos na produção, BYOK, central de provedores do admin, vídeos longos, editor, Facebook/TikTok.
+
+## Personagens / cenas / cursos
+`src/lib/characters.ts` (referência validada por bytes, consentimento obrigatório, isolamento), `src/lib/scene.ts` (job de 1 clipe com retomada por `task_id`), `video.ts` aceita `imageFile` (img_url base64, `options.i2vModel`), `ai-tasks.ts` `PRESETS` (documentary/story/didyouknow/course) e `generateSyllabus`. Telas: `/characters`, `/scene`, `/courses`. Sem clonagem de voz.
 
 ## Estado (honesto)
 **Funciona (testado localmente):** auth, projetos, identidade por IA, OAuth/refresh/revogação, upload resumável com queda injetada, agendar/reagendar/cancelar/sincronizar, render MP4 (3 formatos, 24/30/60 fps, validado), voz local, miniaturas, metadados editáveis, conformidade, provedores com teste de conexão, erros padronizados.

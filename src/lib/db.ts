@@ -120,6 +120,17 @@ function migrate(db: DatabaseSync) {
     id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, delta INTEGER NOT NULL, reason TEXT NOT NULL,
     actor_id TEXT, idem_key TEXT UNIQUE, ref TEXT, at TEXT NOT NULL);
   CREATE INDEX IF NOT EXISTS idx_ledger_user ON credit_ledger(user_id);`);
+  db.exec(`
+  CREATE TABLE IF NOT EXISTS characters (
+    id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, name TEXT NOT NULL, description TEXT NOT NULL DEFAULT '', wardrobe TEXT NOT NULL DEFAULT '',
+    voice_provider TEXT, voice TEXT, voice_style TEXT, speed REAL, ref_asset_id TEXT, consent_at TEXT NOT NULL, created_at TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS scene_clips (
+    id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, character_id TEXT, prompt TEXT NOT NULL, aspect TEXT NOT NULL, duration_sec INTEGER NOT NULL,
+    resolution TEXT NOT NULL, provider TEXT, status TEXT NOT NULL, task_id TEXT, asset_id TEXT, error_json TEXT, created_at TEXT NOT NULL, finished_at TEXT);
+  CREATE TABLE IF NOT EXISTS courses (
+    id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, channel_id TEXT, title TEXT NOT NULL, json TEXT NOT NULL, created_at TEXT NOT NULL);`);
+  db.prepare("UPDATE scene_clips SET status='failed', error_json=? WHERE status IN ('running','queued')")
+    .run(JSON.stringify({ what: "Geração de cena interrompida", why: "O servidor reiniciou durante a geração.", integration: "worker", fix: "Use Tentar novamente: a tarefa no provedor é retomada sem nova cobrança.", retryable: true }));
   // Proprietário = e-mail definido em OWNER_EMAIL (nunca "o primeiro a se cadastrar")
   syncOwner(db);
   addCol(db, "channels", "youtube_account_id", "TEXT REFERENCES youtube_accounts(id) ON DELETE SET NULL");

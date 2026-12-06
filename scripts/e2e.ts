@@ -1,5 +1,5 @@
 // E2E via navegador real. Google/OpenAI/Anthropic são STUBS LOCAIS (tests/stubs.ts); FFmpeg, espeak-ng, banco e Next.js são reais.
-import { spawn } from "node:child_process";
+import { spawn, execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -103,6 +103,22 @@ async function main() {
     await page.click("button:has-text('Gerar vídeo completo')"); await page.waitForURL(/videos\/[0-9a-f-]{36}/);
     let r3 = false; for (let i = 0; i < 240 && !r3; i++) { await page.waitForTimeout(1000); if (await page.locator("video").count()) r3 = true; else if (/Falhou:/.test(await body())) break; if (i % 3 === 0) await page.reload(); }
     check("10g. vídeo com 2 clipes de IA (DashScope stub): tarefas criadas, clipes baixados, MP4 final válido", r3 && S.state.ds.created === 2, `created=${S.state.ds?.created} ${r3 ? "" : (await body()).slice(0, 300)}`);
+    // 10o) personagens, cena com personagem, curso e vídeo "Você sabia?" com personagem
+    const refPng = path.join(tmp, "luciano.png"); execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", "gradients=s=640x800:seed=11", "-frames:v", "1", refPng]);
+    await page.goto(BASE + "/characters"); await page.fill("[name=name]", "Luciano ZEEN"); await page.setInputFiles("[name=image]", refPng); await page.fill("textarea[name=description]", "senhor idoso, barba branca"); await page.fill("[name=wardrobe]", "terno cinza"); await page.check("[name=consent]");
+    await page.click("button:has-text('Salvar personagem')"); await page.waitForSelector("text=Personagem salvo");
+    check("10o. personagem criado com upload da imagem de referência e consentimento", /Luciano ZEEN/.test(await body()) && (await page.locator("img[alt='Luciano ZEEN']").count()) === 1);
+    await page.goto(BASE + "/scene"); await page.selectOption("[name=characterId]", { label: "Luciano ZEEN" }); await page.click("button:has-text('Gerar cena')"); await page.waitForURL(/scene\/[0-9a-f-]{36}/);
+    let r4 = false; for (let i = 0; i < 90 && !r4; i++) { await page.waitForTimeout(1000); if (await page.locator("video").count()) r4 = true; else if (/falhou/.test(await body())) break; if (i % 2 === 0) await page.reload(); }
+    check("10p. cena com personagem: gerada via provedor (imagem de referência enviada), vídeo e aviso de conteúdo sintético", r4 && S.state.ds.last.hasImg === true && /Conteúdo sintético/.test(await body()), `hasImg=${S.state.ds.last?.hasImg}`);
+    await page.goto(BASE + "/courses"); await page.fill("[name=topic]", "Fotografia com celular para iniciantes"); await page.click("button:has-text('Montar estrutura do curso')"); await page.waitForURL(/courses\/[0-9a-f-]{36}/);
+    check("10q. curso: módulos e aulas com link para produzir cada aula (nada gerado automaticamente)", /Módulo 1/.test(await body()) && (await page.locator("a:has-text('produzir esta aula')").count()) === 3);
+    await page.click("a:has-text('produzir esta aula') >> nth=0"); await page.waitForURL(/videos\/new/);
+    check("10r. aula abre o estúdio já com tipo 'Curso' e tema preenchidos", (await page.inputValue("[name=preset]")) === "course" && /Aula 1/.test(await page.inputValue("[name=topic]")));
+    await page.selectOption("[name=preset]", "didyouknow"); await page.selectOption("[name=characterId]", { label: "Luciano ZEEN" }); await page.fill("[name=aiClips]", "1"); const before = S.state.ds.created;
+    await page.click("button:has-text('Gerar vídeo completo')"); await page.waitForURL(/videos\/[0-9a-f-]{36}/);
+    let r5 = false; for (let i = 0; i < 240 && !r5; i++) { await page.waitForTimeout(1000); if (await page.locator("video").count()) r5 = true; else if (/Falhou:/.test(await body())) break; if (i % 3 === 0) await page.reload(); }
+    check("10s. vídeo 'Você sabia?' com personagem: clipe com referência + rótulo de IA no metadado", r5 && S.state.ds.created === before + 1 && S.state.ds.last.hasImg === true && /gerados por inteligência artificial/.test(await page.inputValue("textarea[name=description]")), `clips=${S.state.ds.created - before}`);
     // 10h) SOCIAL MANAGER: RBAC, painel ADMIN, suspensão e créditos
     await page.goto(BASE + "/admin"); const tc = await body();
     check("10h. cliente é barrado em /admin (redireciona) e não vê link de admin", !/SOCIAL MANAGER\s*ADMIN/.test(tc) && !page.url().includes("/admin") && (await page.locator("text=Abrir ADMIN").count()) === 0 && /STUDIO/.test(tc));

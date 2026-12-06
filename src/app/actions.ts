@@ -7,7 +7,9 @@ import { cookies } from "next/headers";
 import { audit, db, now, syncOwner } from "@/lib/db";
 import { hashPassword, uid, verifyPassword } from "@/lib/crypto";
 import { createSession, destroySession, ownedChannel, requireUser } from "@/lib/auth";
-import { generateChannelPackage, type Identity, type Metadata } from "@/lib/ai-tasks";
+import { generateChannelPackage, generateSyllabus, PRESETS, type Identity, type Metadata } from "@/lib/ai-tasks";
+import { createCharacter, deleteCharacter, getCharacter } from "@/lib/characters";
+import { startSceneClip, retrySceneClip } from "@/lib/scene";
 import { AppError, toView, notConfigured, httpJson, type ErrView } from "@/lib/errors";
 import { errQuery } from "@/lib/flash";
 import { authUrl, disconnect, fetchStats, getAccount, newState, saveCreds, verifyAccount, applyChannelSettings, applyBanner } from "@/lib/youtube";
@@ -161,7 +163,7 @@ export async function setManualForm(f: FormData) { await setManual(str(f, "chann
 // ---------- provedores ----------
 export async function saveProviderForm(f: FormData) {
   const user = await requireUser(); const kind = str(f, "kind") as Kind;
-  try { saveProvider(kind, user.id, { provider: str(f, "provider"), apiKey: str(f, "apiKey"), model: str(f, "model"), baseUrl: str(f, "baseUrl"), name: str(f, "name"), makeDefault: f.get("makeDefault") === "on" }); }
+  try { saveProvider(kind, user.id, { provider: str(f, "provider"), apiKey: str(f, "apiKey"), model: str(f, "model"), baseUrl: str(f, "baseUrl"), name: str(f, "name"), i2vModel: f.has("i2vModel") ? str(f, "i2vModel") : undefined, makeDefault: f.get("makeDefault") === "on" }); }
   catch (e) { back("/settings/providers", toView(e, { what: "Salvar provedor", integration: "Provedores", userId: user.id })); }
   back("/settings/providers", undefined, "Provedor salvo (chave criptografada). Use Testar conexão.");
 }
@@ -202,7 +204,11 @@ export async function createVideo(_: FormState, f: FormData): Promise<FormState>
   const o: VideoOptions = { language: str(f, "language") || ch.language, aspect, fps: ([24, 30, 60].includes(Number(str(f, "fps"))) ? Number(str(f, "fps")) : 30) as 24 | 30 | 60, durationSec: dur,
     visualStyle: str(f, "style") || "Cinematográfico", voiceProvider: str(f, "voiceProvider") || undefined, voice: str(f, "voice") || "m1", speed: Math.min(1.5, Math.max(0.7, Number(str(f, "speed")) || 1)),
     voiceStyle: str(f, "voiceStyle") || "documentário", subtitles: f.get("subtitles") === "on", music: f.get("music") === "on" ? "ambient" : "none", sfx: f.get("sfx") === "on", imageProvider: str(f, "imageProvider") || undefined,
-    aiClips: Math.max(0, Math.min(12, Math.floor(Number(str(f, "aiClips")) || 0))), clipResolution: (["480P", "720P", "1080P"].includes(str(f, "clipResolution")) ? str(f, "clipResolution") : "480P") as "480P" | "720P" | "1080P", videoProvider: str(f, "videoProvider") || undefined };
+    aiClips: Math.max(0, Math.min(12, Math.floor(Number(str(f, "aiClips")) || 0))), clipResolution: (["480P", "720P", "1080P"].includes(str(f, "clipResolution")) ? str(f, "clipResolution") : "480P") as "480P" | "720P" | "1080P", videoProvider: str(f, "videoProvider") || undefined,
+    preset: Object.keys(PRESETS).includes(str(f, "preset")) ? str(f, "preset") : "documentary" };
+  const chr = getCharacter(user.id, str(f, "characterId"));
+  if (str(f, "characterId") && !chr) return { error: "Personagem não encontrado." };
+  if (chr) { o.characterId = chr.id; if (chr.voice) { o.voice = chr.voice; if (chr.voice_provider) o.voiceProvider = chr.voice_provider; if (chr.voice_style) o.voiceStyle = chr.voice_style; if (chr.speed) o.speed = chr.speed; } }
   if ((o.aiClips ?? 0) > 0 && !resolve("video", user.id, o.videoProvider, true)) return fail(notConfigured("Vídeo por IA", "Gerar clipes de vídeo", ["provedor de vídeo"], "Configure em Configurações → Provedores de IA → Vídeo generativo, ou deixe \"Clipes de vídeo por IA\" em 0."), "Gerar vídeo", "Vídeo por IA", user.id, ch.id);
   if (!script && !resolve("ai", user.id)) return fail(notConfigured("IA", "Escrever o roteiro", ["ANTHROPIC_API_KEY ou OPENAI_API_KEY"], "Configure um provedor em Configurações → Provedores de IA, ou cole um roteiro próprio para renderizar sem IA."), "Gerar vídeo por tema", "IA", user.id, ch.id);
   const id = uid();
@@ -278,4 +284,37 @@ export async function rescheduleAction(f: FormData) {
 export async function verifyPolicy(id: string) {
   const user = await requireUser(); db().prepare("UPDATE policies SET last_verified=? WHERE id=?").run(now(), id);
   audit(user.id, null, "policy.verified", id); revalidatePath("/policies");
+}
+
+// ---------- personagens, cenas e cursos ----------
+export async function createCharacterAction(_: FormState, f: FormData): Promise<FormState> {
+  const user = await requireUser();
+  const file = f.get("image");
+  try {
+    if (!(file instanceof File) || !file.size) return { error: "Envie a imagem de referência." };
+    await createCharacter(user.id, { name: str(f, "name"), description: str(f, "description"), wardrobe: str(f, "wardrobe"), image: Buffer.from(await file.arrayBuffer()), consent: f.get("consent") === "on",
+      voiceProvider: str(f, "voiceProvider") || undefined, voice: str(f, "voice") || undefined, voiceStyle: str(f, "voiceStyle") || undefined, speed: Number(str(f, "speed")) || undefined });
+  } catch (e) { return fail(e, "Salvar personagem", "Personagens", user.id); }
+  redirect("/characters?ok=" + encodeURIComponent("Personagem salvo."));
+}
+export async function deleteCharacterAction(f: FormData) { const user = await requireUser(); deleteCharacter(user.id, str(f, "id")); back("/characters", undefined, "Personagem removido."); }
+export async function createSceneAction(_: FormState, f: FormData): Promise<FormState> {
+  const user = await requireUser(); let id: string;
+  try { id = startSceneClip(user.id, { characterId: str(f, "characterId") || null, prompt: str(f, "prompt"), aspect: str(f, "aspect"), durationSec: Number(str(f, "duration")) || 10, resolution: str(f, "resolution") || "480P", provider: str(f, "videoProvider") || null }); }
+  catch (e) { return fail(e, "Gerar cena", "Cena com personagem", user.id); }
+  redirect(`/scene/${id}`);
+}
+export async function retrySceneAction(f: FormData) { const user = await requireUser(); const id = str(f, "id"); retrySceneClip(user.id, id); redirect(`/scene/${id}`); }
+export async function createCourseAction(_: FormState, f: FormData): Promise<FormState> {
+  const user = await requireUser();
+  const ch = ownedChannel(user.id, str(f, "channelId")); if (!ch) return { error: "Escolha um canal (crie um em “Criar novo canal”)." };
+  const topic = str(f, "topic"); if (topic.length < 5) return { error: "Descreva o tema do curso." };
+  if (!resolve("ai", user.id)) return fail(notConfigured("IA", "Montar a estrutura do curso", ["provedor de IA de texto"], "Configure em Configurações → Provedores de IA."), "Criar curso", "IA", user.id, ch.id);
+  const lessons = Math.max(2, Math.min(30, Math.floor(Number(str(f, "lessons")) || 6))), minutes = Math.max(1, Math.min(60, Math.floor(Number(str(f, "minutes")) || 5)));
+  let id: string;
+  try {
+    const sy = await generateSyllabus({ userId: user.id, channelId: ch.id }, { topic, audience: str(f, "audience") || "iniciantes", language: ch.language, lessons, minutesPerLesson: minutes });
+    id = uid(); db().prepare("INSERT INTO courses(id,user_id,channel_id,title,json,created_at) VALUES(?,?,?,?,?,?)").run(id, user.id, ch.id, sy.title.slice(0, 150), JSON.stringify({ ...sy, minutes }), now());
+  } catch (e) { return fail(e, "Criar estrutura do curso", "IA", user.id, ch.id); }
+  redirect(`/courses/${id}`);
 }

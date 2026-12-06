@@ -29,10 +29,16 @@ export async function researchTopic(c: Ctx, a: { niche: string; language: string
     system: `Você é pesquisador de documentários. ${HONEST}`,
     prompt: `Canal: ${a.niche}\nIdioma: ${a.language}\nTema: ${a.topic}\nVídeos anteriores (evite repetir ângulo): ${a.previousTitles.join(" | ") || "nenhum"}\nRetorne JSON {facts:[{claim,source}] (8-12), hypotheses:[], unverifiedNote, angle (ângulo criativo próprio)}.` });
 }
-export async function writeScript(c: Ctx, a: { niche: string; language: string; topic: string; research: Research; words: number }) {
+export const PRESETS: Record<string, { label: string; hint: string }> = {
+  documentary: { label: "Documentário / história (padrão)", hint: "Narrativa de documentário com arco claro (gancho, contexto, desenvolvimento, clímax, conclusão)." },
+  story: { label: "História / crime / mistério (casos reais)", hint: "Narrativa envolvente de caso real. Use APENAS fatos documentados; não acuse pessoas nem apresente suspeita como culpa; respeite a presunção de inocência; sem detalhes gráficos de violência; sem expor vítimas ou menores. Hipóteses devem ser rotuladas como hipóteses." },
+  didyouknow: { label: "Você sabia? / Fatos curiosos", hint: "Formato curto de curiosidades: gancho forte nos primeiros 3 segundos, frases curtas e diretas, uma curiosidade verificável por bloco, termine com uma pergunta ao espectador. Sem exageros nem números inventados." },
+  course: { label: "Curso / aula didática", hint: "Aula didática: abra com o objetivo da aula, explique passo a passo com exemplos concretos, destaque erros comuns, faça uma recapitulação e proponha um exercício prático no final. Tom claro e acolhedor, sem prometer resultados garantidos." },
+};
+export async function writeScript(c: Ctx, a: { niche: string; language: string; topic: string; research: Research; words: number; preset?: string }) {
   const r = await generateJSON<{ script: string; chapters: string[] }>({ ...c, maxTokens: Math.min(16000, Math.round(a.words * 3) + 1500),
     system: `Você é roteirista de documentários para narração. ${HONEST} Texto corrido para ser FALADO: sem marcações, sem indicações de cena, sem emojis, sem listas.`,
-    prompt: `Idioma: ${a.language}\nCanal: ${a.niche}\nTema: ${a.topic}\nÂngulo: ${a.research.angle ?? "livre"}\nFatos: ${JSON.stringify(a.research.facts)}\nHipóteses (apresente como hipóteses): ${JSON.stringify(a.research.hypotheses)}\nExtensão-alvo: ~${a.words} palavras (±10%).\nRetorne JSON {script, chapters[]}.` });
+    prompt: `Idioma: ${a.language}\nCanal: ${a.niche}\nFormato: ${PRESETS[a.preset ?? ""]?.hint ?? PRESETS.documentary.hint}\nTema: ${a.topic}\nÂngulo: ${a.research.angle ?? "livre"}\nFatos: ${JSON.stringify(a.research.facts)}\nHipóteses (apresente como hipóteses): ${JSON.stringify(a.research.hypotheses)}\nExtensão-alvo: ~${a.words} palavras (±10%).\nRetorne JSON {script, chapters[]}.` });
   if (!r.script || r.script.split(/\s+/).length < 20) throw new Error("A IA devolveu um roteiro vazio ou curto demais.");
   return r;
 }
@@ -68,4 +74,15 @@ export function splitScript(script: string): string[] {
   flush();
   if (out.length > 1 && out[out.length - 1].split(" ").length < 6) { const l = out.pop()!; out[out.length - 1] += " " + l; }
   return out;
+}
+
+export type Syllabus = { title: string; promise: string; modules: { title: string; lessons: { title: string; objective: string }[] }[] };
+/** Estrutura de curso (módulos e aulas). Cada aula vira um vídeo produzido sob demanda — nada é gerado nem cobrado automaticamente. */
+export async function generateSyllabus(c: Ctx, a: { topic: string; audience: string; language: string; lessons: number; minutesPerLesson: number }) {
+  const r = await generateJSON<Syllabus>({ ...c, maxTokens: 4000,
+    system: `Você é designer instrucional. ${HONEST} Crie estruturas de curso realistas e progressivas, sem prometer resultados, ganhos ou aprovação garantidos.`,
+    prompt: `Idioma: ${a.language}\nTema do curso: ${a.topic}\nPúblico: ${a.audience}\nTotal de aulas: EXATAMENTE ${a.lessons} (~${a.minutesPerLesson} min cada), distribuídas em módulos.\nRetorne JSON {title,promise,modules:[{title,lessons:[{title,objective}]}]}.` });
+  const n = r.modules?.reduce((x, m) => x + (m.lessons?.length ?? 0), 0) ?? 0;
+  if (!r.title || !n) throw new Error("A IA devolveu um curso vazio.");
+  return r;
 }

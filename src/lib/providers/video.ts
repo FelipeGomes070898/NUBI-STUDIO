@@ -24,7 +24,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export type ClipOpts = {
   userId: string; channelId?: string | null; prompt: string; durationSec: number; resolution: "480P" | "720P" | "1080P"; aspect: "16:9" | "9:16" | "1:1";
-  out: string; provider?: string | null; taskId?: string | null; onTask?: (id: string) => void;
+  out: string; provider?: string | null; imageFile?: string | null; taskId?: string | null; onTask?: (id: string) => void;
 };
 type Task = { output?: { task_id?: string; task_status?: string; video_url?: string; message?: string; code?: string }; code?: string; message?: string; usage?: { duration?: number; video_duration?: number } };
 
@@ -38,11 +38,14 @@ export async function generateClip(o: ClipOpts): Promise<{ file: string; model: 
   const p = need(resolve("video", o.userId, o.provider ?? undefined, true));
   const base = videoBase(p.baseUrl!); const c = ctxOf(p, "Gerar clipe de vídeo por IA");
   const headers = { authorization: `Bearer ${p.apiKey}`, "content-type": "application/json" };
+  // Personagem de referência: imagem→vídeo (img_url como data URI base64). O modelo i2v pode ser outro, configurado no provedor.
+  const img = o.imageFile ? `data:image/${/\.jpe?g$/i.test(o.imageFile) ? "jpeg" : "png"};base64,${fs.readFileSync(o.imageFile).toString("base64")}` : null;
+  const model = img && typeof p.options.i2vModel === "string" && p.options.i2vModel ? p.options.i2vModel : p.model;
   const dur = Math.max(CLIP_MIN, Math.min(CLIP_MAX, Math.round(o.durationSec)));
   let taskId = o.taskId ?? "";
   if (!taskId) {
     const create = (ratio: string) => fetch(base + VIDEO_PATH, { method: "POST", headers: { ...headers, "X-DashScope-Async": "enable" },
-      body: JSON.stringify({ model: p.model, input: { prompt: o.prompt.slice(0, 1500) }, parameters: { resolution: o.resolution, ratio, duration: dur } }), signal: AbortSignal.timeout(60_000) })
+      body: JSON.stringify({ model, input: { prompt: o.prompt.slice(0, 1500), ...(img ? { img_url: img } : {}) }, parameters: { resolution: o.resolution, ratio, duration: dur } }), signal: AbortSignal.timeout(60_000) })
       .catch((e) => { throw new AppError({ ...c, why: `Sem resposta: ${e instanceof Error ? e.message : e}`, fix: "Verifique a rede e a URL base.", retryable: true }); });
     let res = await create(o.aspect);
     if (res.status === 400 && o.aspect !== "16:9") res = await create("adaptive"); // o gateway pode não aceitar a proporção pedida; o render recorta para o formato final
@@ -65,7 +68,7 @@ export async function generateClip(o: ClipOpts): Promise<{ file: string; model: 
       fs.writeFileSync(o.out, Buffer.from(await dl.arrayBuffer()));
       const secs = t.usage?.video_duration ?? t.usage?.duration ?? dur;
       usage(o.userId, o.channelId ?? null, "video", p.id, p.model, 0, Math.round(secs), true); recordResult("video", o.userId, p.id, true);
-      return { file: o.out, model: p.model, seconds: secs, taskId };
+      return { file: o.out, model, seconds: secs, taskId };
     }
     if (st === "FAILED" || st === "CANCELED" || st === "UNKNOWN") {
       const why = `${t.output?.code ?? t.code ?? st}: ${t.output?.message ?? t.message ?? "tarefa falhou no provedor"}`;
