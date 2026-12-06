@@ -186,7 +186,7 @@ export async function renderVideo(scenes: RenderScene[], o: RenderOpts): Promise
   parts.push(`${labels.join("")}amix=inputs=${labels.length}:normalize=0:duration=first,alimiter=limit=0.95[aout]`);
   const fin = "final.mp4";
   await ffmpeg([...inputs, "-filter_complex", parts.join(";"), "-map", "[vout]", "-map", "[aout]", "-t", tl.total.toFixed(2),
-    "-c:v", "libx264", "-preset", "medium", "-crf", "19", "-pix_fmt", "yuv420p", "-r", String(o.fps),
+    "-c:v", "libx264", "-preset", process.env.RENDER_PRESET ?? "veryfast", "-crf", "19", "-pix_fmt", "yuv420p", "-r", String(o.fps),
     "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-movflags", "+faststart", fin],
     { cwd: o.dir, totalSec: tl.total, onFrac: (f) => o.onProgress?.(0.65 + 0.35 * f, "Montagem final") });
   for (const c of clips) fs.rmSync(path.join(o.dir, c), { force: true });
