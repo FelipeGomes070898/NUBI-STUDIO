@@ -9,6 +9,7 @@ import { resolve } from "@/lib/providers/registry";
 import { getAccount, getCreds } from "@/lib/youtube";
 import { Flash } from "@/components/ErrorBox";
 import { parseErr } from "@/lib/flash";
+import PlanPanel from "@/components/PlanPanel";
 
 const CHECK: [string, string][] = [
   ["google", "Ter uma conta Google"], ["ytchannel", "Criar o canal em youtube.com/create_channel (passo seu: a API não cria canais)"],
@@ -35,6 +36,7 @@ export default async function ChannelPage({ params, searchParams }: { params: Pr
         <div className="flex gap-2"><Link className="btn" href={`/channels/${id}/videos/new`}>Gerar vídeo</Link><Link className="btn-ghost" href={`/channels/${id}/monetization`}>Monetização</Link></div>
       </div>
       <Flash e={parseErr(sp.e)} ok={sp.ok} />
+      <PlanPanel userId={u.id} channelId={id} />
       <section className="card space-y-3"><h2 className="font-medium">Conexão com o YouTube</h2>
         <ol className="ml-5 list-decimal space-y-1 text-sm text-muted">
           <li>Gere a identidade (nome, descrição, palavras-chave, logo, banner) abaixo.</li>

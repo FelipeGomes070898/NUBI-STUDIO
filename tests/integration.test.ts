@@ -339,4 +339,47 @@ test("Presets de conteúdo e estrutura de curso", async () => {
   const sy = await ai.generateSyllabus({ userId: "u1" }, { topic: "Fotografia", audience: "iniciantes", language: "pt-BR", lessons: 3, minutesPerLesson: 5 });
   assert.equal(sy.modules.reduce((n, m) => n + m.lessons.length, 0), 3);
 });
+test("Descoberta: busca oficial, filtro por idade real, sinais públicos (nunca 'monetizado'), cota contabilizada, isolamento", async () => {
+  const { yt, db } = await L(); const dc = await import("../src/lib/discovery.ts");
+  await assert.rejects(() => dc.searchCandidates("u2", { query: "espaço curioso", maxAgeDays: 30, minSubs: 0, limit: 10 }), /não configurada/i);
+  S.state.tokens.add("AT1"); await yt.connectFromCode("u1", "GOODCODE");
+  assert.equal(dc.isoSeconds("PT1M30S"), 90); assert.equal(dc.isoSeconds("PT8M10S"), 490);
+  await assert.rejects(() => dc.searchCandidates("u1", { query: "a", maxAgeDays: 30, minSubs: 0, limit: 10 }), /3 caracteres/);
+  const r = await dc.searchCandidates("u1", { query: "curiosidades de espaço", maxAgeDays: 30, minSubs: 0, region: "BR", language: "pt", limit: 10 });
+  assert.deepEqual(r.candidates.map((c) => c.id).sort(), ["C_NEW1", "C_NEW2"], "canais antigos (200 e 400 dias) ficam de fora");
+  assert.ok(S.state.lastSearch.publishedAfter && S.state.lastSearch.type === "channel" && S.state.lastSearch.regionCode === "BR");
+  const c1 = r.candidates.find((c) => c.id === "C_NEW1")!, c2 = r.candidates.find((c) => c.id === "C_NEW2")!;
+  assert.equal(c1.subs, 1500); assert.equal(c2.subs, null); assert.equal(c2.hiddenSubs, true);
+  assert.ok(c1.signals.some((x) => /não confirma monetização/.test(x))); assert.ok(!c2.signals.some((x) => /1\.000/.test(x)));
+  assert.ok(!("monetized" in c1) && !("monetizado" in c1), "o sistema nunca afirma que o canal é monetizado"); assert.match(r.note, /não informa/);
+  assert.equal(c1.topVideos[0].views, 90000); assert.equal(c1.shortsShare, 0.67, "2 de 3 vídeos têm ≤ 60 s");
+  assert.ok(c1.viewsPerDay >= 20000); assert.equal(r.candidates[0].id, "C_NEW1", "ordenado por views/dia");
+  assert.equal(r.quota, 100 + 1 + 2 * 2, "cota = busca(100) + channels(1) + 2 por canal");
+  const min = await dc.searchCandidates("u1", { query: "espaço", maxAgeDays: 30, minSubs: 1000, limit: 10 }); assert.deepEqual(min.candidates.map((c) => c.id), ["C_NEW1"]);
+  const any = await dc.searchCandidates("u1", { query: "espaço", maxAgeDays: null, minSubs: 0, limit: 10 }); assert.equal(any.candidates.length, 4); assert.equal(S.state.lastSearch.publishedAfter, undefined);
+  assert.ok(dc.getDiscovery("u1", r.id)); assert.equal(dc.getDiscovery("u2", r.id), undefined, "outro usuário não vê a busca"); void db;
+});
+test("Remodelagem: análise + plano com filtro anti-cópia (nome e títulos), rascunho, isolamento e revisão com dados reais", async () => {
+  const { db } = await L(); const dc = await import("../src/lib/discovery.ts"); const rm = await import("../src/lib/remodel.ts");
+  assert.equal(rm.nameTooClose("Cosmos Rápido", "Cosmos Rapido TV"), true); assert.equal(rm.nameTooClose("Cosmos Rapido TV", "Cosmos Rapido TV"), true);
+  assert.equal(rm.nameTooClose("Céu de Casa", "Cosmos Rapido TV"), false); assert.equal(rm.nameTooClose("Cosmos Rápidos", "Cosmos Rapido TV"), true);
+  assert.ok(rm.titleOverlap("Você sabia? Buracos negros engolem luz", "Buracos negros engolem a luz, você sabia?") > 0.55); assert.ok(rm.titleOverlap("Analogia da cozinha", "Planetas de diamante") < 0.2);
+  const found = await dc.searchCandidates("u1", { query: "curiosidades de espaço", maxAgeDays: 30, minSubs: 0, limit: 10 }); const src = found.candidates.find((c) => c.id === "C_NEW1")!;
+  const a = await rm.analyzeReference({ userId: "u1" }, { source: src, similar: [], language: "pt-BR" }); assert.ok(a.remodel.concept && a.remodel.doNotCopy.length);
+  const plan = await rm.buildPlan({ userId: "u1" }, { analysis: a, source: src, language: "pt-BR" });
+  assert.notEqual(plan.chosenName, "Cosmos Rapido TV", "nome igual ao da referência é descartado"); assert.ok(!plan.nameOptions.some((n) => rm.nameTooClose(n, src.title)));
+  assert.ok(!plan.schedule.some((i) => /buracos negros engolem luz/i.test(i.title)), "título copiado removido"); assert.ok(plan.removed!.titles.length === 1 && plan.removed!.names.length >= 1);
+  assert.match(S.state.lastPlanPrompt, /NÃO parecer com eles/); assert.match(S.state.lastPlanPrompt, /Buracos negros engolem luz/);
+  assert.ok(plan.schedule.length >= 8 && plan.schedule.every((i) => i.day >= 1 && i.day <= 30));
+  const id = rm.createRemodel("u1", { source: src, similar: [], analysis: a, plan }); assert.equal(rm.getRemodel("u2", id), undefined, "isolamento"); assert.equal(rm.getRemodel("u1", id)!.status, "draft");
+  assert.equal(rm.scheduleDate("2026-01-01", 1), "2026-01-01"); assert.equal(rm.scheduleDate("2026-01-01", 31), "2026-01-31");
+  // revisão: sem métricas reais não inventa nada; com métricas, a IA recebe os números
+  const d = db.db(); d.prepare("INSERT INTO channels(id,user_id,niche,language,name,created_at) VALUES('rc1','u1','n','pt-BR','Canal R',?)").run(db.now());
+  const none = await rm.reviewChannel({ userId: "u1", channelId: "rc1" }); assert.equal(none.verdict, "insufficient_data"); assert.match(none.summary, /Sem métricas reais/);
+  d.prepare("UPDATE channels SET yt_stats_json=? WHERE id='rc1'").run(JSON.stringify({ subscribers: 321, views: 5000, videos: 4, hiddenSubs: false, watchHours12m: 40, shortsViews90d: null, publicUploads90d: 4, fetchedAt: db.now() }));
+  d.prepare("UPDATE remodels SET status='confirmed', channel_id='rc1', start_date=? WHERE id=?").run(new Date(Date.now() - 10 * 864e5).toISOString().slice(0, 10), id);
+  const rev = await rm.reviewChannel({ userId: "u1", channelId: "rc1" }); assert.equal(rev.verdict, "behind"); assert.match(S.state.lastReviewPrompt, /321/); assert.match(S.state.lastReviewPrompt, /planejadosAteHoje/);
+  assert.equal(rev.data.publicadosOuAgendados, 0); assert.ok(rm.lastReport("u1", "rc1")); assert.equal(rm.lastReport("u2", "rc1"), undefined);
+  await assert.rejects(() => rm.reviewChannel({ userId: "u2", channelId: "rc1" }), /Canal não encontrado/);
+});
 test("teardown", async () => { await S.close(); });

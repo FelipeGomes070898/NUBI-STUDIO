@@ -65,3 +65,16 @@ Marca: **SOCIAL MANAGER** (plataforma) · **STUDIO** (clientes) · **ADMIN** (pr
 - **Tipos de conteúdo** no estúdio de vídeo: Documentário/história, História/crime/mistério (só fatos documentados, sem acusar pessoas, sem violência gráfica), **Você sabia?** (gancho em 3 s, uma curiosidade por bloco) e **Curso/aula**. Escolher um personagem aplica a voz dele, usa a referência nos clipes de IA e acrescenta o aviso de conteúdo sintético na descrição.
 - **Cursos** (`/courses`): a IA monta módulos e aulas; cada aula abre o estúdio já preenchida e só é produzida quando você clicar.
 - **Limites reais:** o sistema **não clona voz** (a voz "do Luciano" em vídeos anteriores veio de outro serviço); voz e sincronia labial dentro do clipe só existem se o modelo gerar áudio; a semelhança do rosto **não é garantida idêntica**; o campo `img_url` em base64 e os modelos i2v seguem o padrão público do DashScope e **precisam ser confirmados na documentação do seu gateway**; Veo não passa por gateway OpenAI. Testado só contra stubs locais.
+
+## Descobrir e remodelar canais (sem copiar) + plano de 30 dias
+
+Menu **Descobrir e remodelar canais** (`/discover`):
+
+1. **Busca** pela API oficial (`search.list` + `channels.list` + vídeos recentes), usando a sua conta Google conectada e a sua cota (~100 unidades por busca, ~2 por canal; limite diário padrão 10.000). Filtros: tema, idade máxima do canal (filtrada pela data de criação real), mínimo de inscritos, país e idioma. Mostra inscritos, views, views/dia, % de Shorts e os vídeos mais vistos.
+2. **"Já monetizou" não é verificável:** o YouTube **não informa** o status de monetização de canais de terceiros (dado privado do dono). O sistema só exibe sinais públicos (ex.: "≥ 1.000 inscritos — não confirma monetização") e nunca afirma que um canal é monetizado.
+3. **Remodelar** (cria só um rascunho): a IA explica por que o canal parece funcionar (hipóteses) e propõe uma **ideia nova** — outro nome, identidade, ângulo e roteiros; opcionalmente analisa também canais com ideia parecida (+100 de cota) para diferenciar. **Anti-cópia determinística:** nomes iguais/quase iguais ao da referência e títulos com forte sobreposição são removidos do plano.
+4. **Plano de 30 dias:** posicionamento, nomes, descrição, paleta/logo/capa, cadência, temas, cronograma datado (longos e Shorts), modelo de roteiro, metas semanais rumo ao YPP, KPIs, riscos de política e checklist. O YPP depende de requisitos oficiais e de aprovação — o plano busca acelerar e **não garante** monetização em 30 dias.
+5. **Confirmar** (caixa de confirmação obrigatória): cria o projeto do canal com identidade, estratégia e cronograma e gera imagem de perfil e capa (precisa de IA de imagem). Não cria o canal no YouTube (a API não permite) e não produz nem publica vídeos sozinho — cada item do cronograma abre o estúdio já preenchido.
+6. **Análise de desempenho por IA** na página do canal: usa só as métricas reais atualizadas (inscritos, views, horas, uploads), o cronograma e os marcos do YPP; sem métricas, informa que não há dados.
+
+Riscos: canais produzidos em massa e repetitivos podem ser tratados como "conteúdo inautêntico/reutilizado" e perder monetização; use voz, edição e comentário originais. Testado só contra stubs locais da API.

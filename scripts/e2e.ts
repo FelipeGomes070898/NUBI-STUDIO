@@ -119,6 +119,18 @@ async function main() {
     await page.click("button:has-text('Gerar vídeo completo')"); await page.waitForURL(/videos\/[0-9a-f-]{36}/);
     let r5 = false; for (let i = 0; i < 240 && !r5; i++) { await page.waitForTimeout(1000); if (await page.locator("video").count()) r5 = true; else if (/Falhou:/.test(await body())) break; if (i % 3 === 0) await page.reload(); }
     check("10s. vídeo 'Você sabia?' com personagem: clipe com referência + rótulo de IA no metadado", r5 && S.state.ds.created === before + 1 && S.state.ds.last.hasImg === true && /gerados por inteligência artificial/.test(await page.inputValue("textarea[name=description]")), `clips=${S.state.ds.created - before}`);
+    // 10t) descobrir canais → remodelar → confirmar → plano no canal → revisão
+    await page.goto(BASE + "/discover"); await page.fill("[name=query]", "curiosidades de espaço"); await page.click("button:has-text('Buscar canais')"); await page.waitForURL(/discover\?d=/); await page.waitForSelector("text=Resultados para");
+    const td = await body(); check("10t. busca oficial: canais novos listados, antigo excluído, aviso de que monetização não é verificável", /Cosmos Rapido TV/.test(td) && /Fatos do Espaço/.test(td) && !/Canal Antigo/.test(td) && /não confirma monetização/.test(td) && /não informa/.test(td), JSON.stringify([/Cosmos Rapido TV/.test(td), /Fatos do Espaço/.test(td), !/Canal Antigo/.test(td), /não confirma monetização/.test(td), /não informa/.test(td)]));
+    await page.click("button:has-text('Analisar e remodelar') >> nth=0"); await page.waitForURL(/discover\/[0-9a-f-]{36}/);
+    const tr = await body(); check("10u. remodelagem: rascunho com análise, ideia original, plano de 30 dias e aviso de não-garantia", /Ideia remodelada/.test(tr) && /Plano de 30 dias/.test(tr) && /Nenhuma garantia|não garante/.test(tr) && /Verificação anti-cópia/.test(tr) && !/Você sabia\? Buracos negros engolem luz<\/td>/.test(tr));
+    await page.click("button:has-text('Confirmar e criar o canal')").catch(() => undefined); // sem marcar a caixa, o formulário não envia
+    check("10v. sem a confirmação explícita o canal NÃO é criado", /discover\/[0-9a-f-]{36}/.test(page.url()) && (await page.locator("text=Canal criado a partir deste plano").count()) === 0);
+    await page.check("[name=ack]"); await page.click("button:has-text('Confirmar e criar o canal')"); await page.waitForURL(/channels\/[0-9a-f-]{36}/);
+    await page.waitForSelector("text=Plano de 30 dias e monetização"); const tch = await body();
+    check("10w. canal criado: nome original, plano e cronograma, logo e capa gerados", /Céu de Casa/.test(tch) && !/Cosmos Rapido TV/.test(tch.split("Plano de 30 dias")[0]) && (await page.locator("img[alt=Logo]").count()) === 1);
+    await page.click("button:has-text('Analisar desempenho com IA')"); await page.waitForSelector("text=Dados insuficientes");
+    check("10x. revisão sem métricas reais: informa falta de dados em vez de inventar", /Sem métricas reais/.test(await body()));
     // 10h) SOCIAL MANAGER: RBAC, painel ADMIN, suspensão e créditos
     await page.goto(BASE + "/admin"); const tc = await body();
     check("10h. cliente é barrado em /admin (redireciona) e não vê link de admin", !/SOCIAL MANAGER\s*ADMIN/.test(tc) && !page.url().includes("/admin") && (await page.locator("text=Abrir ADMIN").count()) === 0 && /STUDIO/.test(tc));

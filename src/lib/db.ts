@@ -131,6 +131,14 @@ function migrate(db: DatabaseSync) {
     id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, channel_id TEXT, title TEXT NOT NULL, json TEXT NOT NULL, created_at TEXT NOT NULL);`);
   db.prepare("UPDATE scene_clips SET status='failed', error_json=? WHERE status IN ('running','queued')")
     .run(JSON.stringify({ what: "Geração de cena interrompida", why: "O servidor reiniciou durante a geração.", integration: "worker", fix: "Use Tentar novamente: a tarefa no provedor é retomada sem nova cobrança.", retryable: true }));
+  db.exec(`
+  CREATE TABLE IF NOT EXISTS discoveries (
+    id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, query TEXT NOT NULL, params_json TEXT NOT NULL, results_json TEXT NOT NULL, quota_units INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS remodels (
+    id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, source_json TEXT NOT NULL, similar_json TEXT, analysis_json TEXT NOT NULL, plan_json TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'draft', channel_id TEXT, start_date TEXT, created_at TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS channel_reports (
+    id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, channel_id TEXT NOT NULL REFERENCES channels(id) ON DELETE CASCADE, json TEXT NOT NULL, created_at TEXT NOT NULL);`);
   // Proprietário = e-mail definido em OWNER_EMAIL (nunca "o primeiro a se cadastrar")
   syncOwner(db);
   addCol(db, "channels", "youtube_account_id", "TEXT REFERENCES youtube_accounts(id) ON DELETE SET NULL");

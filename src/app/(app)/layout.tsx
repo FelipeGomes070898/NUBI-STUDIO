@@ -5,7 +5,7 @@ import { logout } from "../actions";
 import { seedPolicies } from "@/lib/policies";
 
 const NAV: [string, string][] = [
-  ["/", "Visão geral"], ["/channels", "Meus canais"], ["/channels/new", "Criar novo canal"],
+  ["/", "Visão geral"], ["/channels", "Meus canais"], ["/channels/new", "Criar novo canal"], ["/discover", "Descobrir e remodelar canais"],
   ["/stages/video-generator", "Gerador de vídeo"], ["/scene", "Cena com personagem"], ["/characters", "Personagens"], ["/courses", "Cursos em vídeo"], ["/stages/thumbnails", "Miniaturas"], ["/stages/scripts", "Roteiros"],
   ["/stages/research", "Pesquisa de conteúdo"], ["/calendar", "Calendário"], ["/stages/analytics", "Analytics"],
   ["/policies", "Central de conformidade"], ["/stages/media", "Biblioteca de mídia"], ["/integrations", "Integrações"],

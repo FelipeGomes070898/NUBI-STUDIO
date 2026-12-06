@@ -58,9 +58,9 @@ Variáveis: `APP_SECRET`, `APP_URL`, `MEDIA_DIR`, `DB_FILE`, `GOOGLE_CLIENT_ID`,
 
 ## Testes
 ```bash
-npm test             # 43 testes (unit + integração contra stubs locais)
+npm test             # 45 testes (unit + integração contra stubs locais)
 npm run test:render  # tsx scripts/render-smoke.ts [16:9|9:16|1:1] [24|30|60] — FFmpeg e voz reais
-npm run test:e2e     # Playwright sobre servidor de produção + stubs (43 verificações)
+npm run test:e2e     # Playwright sobre servidor de produção + stubs (48 verificações)
 tsx scripts/shots.ts # capturas de tela (saída em /tmp/claude-0/shots)
 ```
 **Atenção:** Google/OpenAI/Anthropic foram testados só contra **stubs locais** (`tests/stubs.ts`) que imitam os protocolos. Isso valida o código, **não** substitui teste com credenciais reais. Ao rodar `next build`, `scripts/` e `tests/` ficam fora do tsconfig. Mate servidores residuais (`pkill -f next-server`) antes de reexecutar o E2E.
@@ -73,6 +73,9 @@ Marca SOCIAL MANAGER (STUDIO=clientes, ADMIN=proprietário). `users.role/status/
 
 ## Personagens / cenas / cursos
 `src/lib/characters.ts` (referência validada por bytes, consentimento obrigatório, isolamento), `src/lib/scene.ts` (job de 1 clipe com retomada por `task_id`), `video.ts` aceita `imageFile` (img_url base64, `options.i2vModel`), `ai-tasks.ts` `PRESETS` (documentary/story/didyouknow/course) e `generateSyllabus`. Telas: `/characters`, `/scene`, `/courses`. Sem clonagem de voz.
+
+## Descoberta e remodelagem
+`src/lib/discovery.ts` (search/channels/playlistItems/videos oficiais; sinais públicos; NUNCA afirma monetização), `src/lib/remodel.ts` (análise, plano, anti-cópia `nameTooClose`/`titleTooClose`, revisão com dados reais), `src/lib/brand.ts` (logo/banner reutilizável), telas `/discover`, `/discover/[id]`, `PlanPanel` no canal. Tabelas `discoveries`, `remodels`, `channel_reports`.
 
 ## Estado (honesto)
 **Funciona (testado localmente):** auth, projetos, identidade por IA, OAuth/refresh/revogação, upload resumável com queda injetada, agendar/reagendar/cancelar/sincronizar, render MP4 (3 formatos, 24/30/60 fps, validado), voz local, miniaturas, metadados editáveis, conformidade, provedores com teste de conexão, erros padronizados.
