@@ -60,7 +60,7 @@ Variáveis: `APP_SECRET`, `APP_URL`, `MEDIA_DIR`, `DB_FILE`, `GOOGLE_CLIENT_ID`,
 ```bash
 npm test             # 48 testes (unit + integração contra stubs locais)
 npm run test:render  # tsx scripts/render-smoke.ts [16:9|9:16|1:1] [24|30|60] — FFmpeg e voz reais
-npm run test:e2e     # Playwright sobre servidor de produção + stubs (48 verificações)
+npm run test:e2e     # Playwright sobre servidor de produção + stubs (50 verificações)
 tsx scripts/shots.ts # capturas de tela (saída em /tmp/claude-0/shots)
 ```
 **Atenção:** Google/OpenAI/Anthropic foram testados só contra **stubs locais** (`tests/stubs.ts`) que imitam os protocolos. Isso valida o código, **não** substitui teste com credenciais reais. Ao rodar `next build`, `scripts/` e `tests/` ficam fora do tsconfig. Mate servidores residuais (`pkill -f next-server`) antes de reexecutar o E2E.

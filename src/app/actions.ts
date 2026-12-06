@@ -36,7 +36,7 @@ const back = (p: string, v?: ErrView, ok?: string): never => redirect(`${p}${p.i
 export async function register(_: FormState, f: FormData): Promise<FormState> {
   const email = str(f, "email").toLowerCase(), pw = str(f, "password");
   if (!/^\S+@\S+\.\S+$/.test(email)) return { error: "E-mail inválido." };
-  if (pw.length < 10) return { error: "Senha precisa ter ao menos 10 caracteres." };
+  if (pw.length < 8) return { error: "Senha precisa ter ao menos 8 caracteres." };
   if (db().prepare("SELECT 1 FROM users WHERE email=?").get(email)) return { error: "E-mail já cadastrado." };
   const id = uid();
   db().prepare("INSERT INTO users(id,email,password_hash,created_at) VALUES(?,?,?,?)").run(id, email, hashPassword(pw), now());

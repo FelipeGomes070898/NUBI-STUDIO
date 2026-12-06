@@ -8,7 +8,7 @@ export default function Page() {
       <p className="mb-6 text-sm text-muted">Entrar</p>
       <div className="card"><ActionForm action={login} submit="Entrar">
         <div><label className="label">E-mail</label><input className="input" name="email" type="email" required autoComplete="email" /></div>
-        <div><label className="label">Senha</label><input className="input" name="password" type="password" required minLength={10} autoComplete="current-password" /></div>
+        <div><label className="label">Senha</label><input className="input" name="password" type="password" required minLength={8} autoComplete="current-password" /></div>
       </ActionForm></div>
       <p className="mt-4 text-sm text-muted"><Link className="text-accent2" href="/register">Sem conta? Cadastre-se</Link></p>
     </main>

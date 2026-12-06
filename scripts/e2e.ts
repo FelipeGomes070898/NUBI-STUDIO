@@ -149,6 +149,8 @@ async function main() {
     await page.fill("[name=email]", "e2e@example.com"); await page.fill("[name=password]", "senhaSegura123"); await page.click("button"); await page.waitForURL(BASE + "/"); check("10n. reativada, o cliente volta a entrar", true);
     await octx.close();
     // 11) desconectar
+    { const c8 = await b.newContext(); const p8 = await c8.newPage(); await p8.goto(BASE + "/register"); await p8.fill("[name=email]", "oito@e2e.test"); await p8.fill("[name=password]", "abcd1234"); await p8.click("button"); await p8.waitForURL(BASE + "/"); check("10q. senha de 8 caracteres é aceita no cadastro (mínimo 8)", true);
+      await p8.goto(BASE + "/login"); check("10r. campo de login aceita 8 caracteres (minLength=8)", (await p8.getAttribute("[name=password]", "minlength")) === "8"); await c8.close(); }
     await page.goto(chUrl); await page.click("button:has-text('Desconectar')"); await page.waitForSelector("text=Conta desconectada"); check("11. desconectar: revoga e remove vínculo", S.state.revokeCalled === true && /Conectar conta Google/.test(await body()));
     // 12) erros de JS
     check("12. sem erros de JavaScript na interface", errs.length === 0, errs.join(" | "));
