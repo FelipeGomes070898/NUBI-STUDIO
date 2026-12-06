@@ -7,17 +7,20 @@ import { listUsable } from "@/lib/providers/registry";
 import { STYLES } from "@/lib/pipeline";
 import { PRESETS } from "@/lib/ai-tasks";
 import { listCharacters } from "@/lib/characters";
+import { quota, ensureMonthlyGrant } from "@/lib/plans";
 import { OPENAI_VOICES, LOCAL_VOICES, VOICE_STYLES } from "@/lib/providers/voice";
 
 const DURS: [number, string][] = [[30, "30 s"], [60, "1 min"], [180, "3 min"], [300, "5 min"], [480, "8 min"], [600, "10 min"], [900, "15 min"], [1200, "20 min"], [1800, "30 min"]];
 export default async function NewVideo({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ topic?: string; preset?: string; duration?: string }> }) {
   const { id } = await params; const { topic, preset, duration } = await searchParams;
   const u = await requireUser(); const ch = ownedChannel(u.id, id); if (!ch) notFound();
-  const chars = listCharacters(u.id); const ai = listUsable("ai", u.id), img = listUsable("image", u.id), voice = listUsable("voice", u.id), vid = listUsable("video", u.id);
+  ensureMonthlyGrant(u.id); const q = quota(u.id); const chars = listCharacters(u.id); const durs = DURS.filter(([sec]) => !q.maxDurationSec || sec <= q.maxDurationSec); const ai = listUsable("ai", u.id), img = listUsable("image", u.id), voice = listUsable("voice", u.id), vid = listUsable("video", u.id);
   return (<div className="max-w-3xl"><h1 className="mb-2 text-2xl font-semibold">Estúdio de vídeo — {ch.name ?? "canal"}</h1>
     {!ai.length && <p className="mb-3 rounded-lg bg-warn/10 p-3 text-sm text-warn">Sem provedor de IA: <b>cole um roteiro</b> (renderizado sem IA) ou <Link className="underline" href="/settings/providers">configure um provedor</Link> para gerar por tema.</p>}
     {!img.some((p) => p.source !== "local") && <p className="mb-3 rounded-lg bg-warn/10 p-3 text-sm text-warn">Sem provedor de imagem de IA: as cenas usarão <b>fundos procedurais locais (FFmpeg)</b> com movimento — claramente rotulados como não-IA.</p>}
     {voice.length === 0 && <p className="mb-3 rounded-lg bg-bad/10 p-3 text-sm text-bad">Nenhum provedor de voz disponível. Configure OpenAI TTS ou instale espeak-ng no servidor.</p>}
+    <div className="card mb-3 text-sm"><b>Seu plano{q.plan ? `: ${q.plan.name}` : q.owner ? ": proprietário (sem limites)" : ""}</b> · Saldo: <b>{q.balance.toLocaleString("pt-BR")}</b> créditos · Esta semana: <b>{q.weeklyUsed}{q.weeklyMax ? ` / ${q.weeklyMax}` : ""}</b> vídeos{q.maxDurationSec ? ` · Máx. ${Math.floor(q.maxDurationSec / 60)} min por vídeo` : ""}
+      <p className="mt-1 text-xs text-muted">Custo: <b>1 crédito por minuto</b> de vídeo (ex.: 10 min = 10 créditos), descontado ao criar; refazer uma etapa que falhou não cobra de novo. Os custos dos provedores de IA com a sua própria chave são cobrados por eles, não em créditos.{q.nextSlotAt && q.weeklyMax && q.weeklyUsed >= q.weeklyMax ? ` Limite semanal atingido: próxima vaga em ${new Date(q.nextSlotAt).toLocaleString("pt-BR")}.` : ""}</p></div>
     <div className="card"><ActionForm action={createVideo} submit="Gerar vídeo completo">
       <input type="hidden" name="channelId" value={id} />
       <div><label className="label">Tema do vídeo</label><input name="topic" required className="input" defaultValue={topic} placeholder="E se a Terra parasse de girar?" /></div>
@@ -26,7 +29,7 @@ export default async function NewVideo({ params, searchParams }: { params: Promi
         <div><label className="label">Tipo de conteúdo</label><select name="preset" defaultValue={preset ?? "documentary"} className="input">{Object.entries(PRESETS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}</select></div>
         <div><label className="label">Personagem (opcional)</label><select name="characterId" className="input"><option value="">Sem personagem</option>{chars.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></div></div>
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        <div><label className="label">Duração-alvo</label><select name="duration" defaultValue={Number(duration) || 60} className="input">{DURS.map(([s, l]) => <option key={s} value={s}>{l}</option>)}</select></div>
+        <div><label className="label">Duração-alvo</label><select name="duration" defaultValue={Number(duration) || 60} className="input">{durs.map(([s, l]) => <option key={s} value={s}>{l}</option>)}</select></div>
         <div><label className="label">Formato</label><select name="aspect" className="input"><option value="16:9">16:9 · 1920×1080</option><option value="9:16">9:16 · 1080×1920</option><option value="1:1">1:1 · 1080×1080</option></select></div>
         <div><label className="label">FPS</label><select name="fps" defaultValue={30} className="input"><option>24</option><option>30</option><option>60</option></select></div>
         <div><label className="label">Idioma</label><select name="language" defaultValue={ch.language} className="input"><option>pt-BR</option><option>en-US</option><option>es-ES</option></select></div>

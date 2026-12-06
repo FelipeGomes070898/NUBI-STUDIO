@@ -22,5 +22,5 @@ export async function creditsAction(f: FormData) {
 export async function savePlanAction(f: FormData) {
   const price = str(f, "price");
   await run("/admin/plans", "Plano salvo.", (a) => { savePlan(a, { id: str(f, "id") || undefined, name: str(f, "name"), monthlyCredits: num(f, "credits"), maxDurationSec: num(f, "maxDuration"), maxAiClips: num(f, "maxClips"),
-    maxResolution: str(f, "maxRes") || "720P", priceCents: price === "" ? null : Math.round(Number(price.replace(",", ".")) * 100), active: f.get("active") === "on" }); });
+    maxResolution: str(f, "maxRes") || "720P", priceCents: price === "" ? null : Math.round(Number(price.replace(",", ".")) * 100), active: f.get("active") === "on", maxVideosPerWeek: Number(str(f, "perWeek") || 7), isDefault: f.get("isDefault") === "on" }); });
 }

@@ -80,3 +80,8 @@ Menu **Descobrir e remodelar canais** (`/discover`):
 6. **Análise de desempenho por IA** na página do canal: usa só as métricas reais atualizadas (inscritos, views, horas, uploads), o cronograma e os marcos do YPP; sem métricas, informa que não há dados.
 
 Riscos: canais produzidos em massa e repetitivos podem ser tratados como "conteúdo inautêntico/reutilizado" e perder monetização; use voz, edição e comentário originais. Testado só contra stubs locais da API.
+
+
+## Plano generoso e créditos
+
+Plano padrão **Generoso** (editável em ADMIN → Planos): **1000 créditos/mês**, até **7 vídeos por semana** (janela móvel de 7 dias) e **no máximo 30 min por vídeo**. Custo: **1 crédito por minuto** de vídeo (mínimo 1), cobrado ao criar o vídeo de forma idempotente; refazer uma etapa não cobra de novo. O crédito mensal é concedido uma vez por mês. O proprietário não tem limites. Custos de provedores externos (suas próprias chaves) são cobrados por eles, não em créditos.

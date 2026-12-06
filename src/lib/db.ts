@@ -139,6 +139,10 @@ function migrate(db: DatabaseSync) {
     status TEXT NOT NULL DEFAULT 'draft', channel_id TEXT, start_date TEXT, created_at TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS channel_reports (
     id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, channel_id TEXT NOT NULL REFERENCES channels(id) ON DELETE CASCADE, json TEXT NOT NULL, created_at TEXT NOT NULL);`);
+  addCol(db, "plans", "max_videos_per_week", "INTEGER NOT NULL DEFAULT 7");
+  addCol(db, "plans", "is_default", "INTEGER NOT NULL DEFAULT 0");
+  if (!(db.prepare("SELECT COUNT(*) n FROM plans").get() as { n: number }).n) // plano padrão generoso (editável no ADMIN): 1000 créditos/mês, 7 vídeos/semana, até 30 min
+    db.prepare("INSERT INTO plans(id,name,monthly_credits,max_duration_sec,max_ai_clips,max_resolution,price_cents,active,created_at,max_videos_per_week,is_default) VALUES('plan_generoso','Generoso',1000,1800,12,'1080P',NULL,1,?,7,1)").run(new Date().toISOString());
   // Proprietário = e-mail definido em OWNER_EMAIL (nunca "o primeiro a se cadastrar")
   syncOwner(db);
   addCol(db, "channels", "youtube_account_id", "TEXT REFERENCES youtube_accounts(id) ON DELETE SET NULL");

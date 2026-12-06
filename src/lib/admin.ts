@@ -56,27 +56,30 @@ export function adjustCredits(actorId: string, userId: string, delta: number, re
   return { balance: balance(userId), duplicate: false };
 }
 
-export type PlanInput = { id?: string; name: string; monthlyCredits: number; maxDurationSec: number; maxAiClips: number; maxResolution: string; priceCents: number | null; active: boolean };
+export type PlanInput = { id?: string; name: string; monthlyCredits: number; maxDurationSec: number; maxAiClips: number; maxResolution: string; priceCents: number | null; active: boolean; maxVideosPerWeek?: number; isDefault?: boolean };
 export function savePlan(actorId: string, p: PlanInput) {
   assertOwner(actorId);
   if (p.name.trim().length < 2) throw bad("Salvar plano", "Informe o nome do plano.");
   if (![p.monthlyCredits, p.maxDurationSec, p.maxAiClips].every((n) => Number.isInteger(n) && n >= 0)) throw bad("Salvar plano", "Créditos, duração e clipes devem ser inteiros ≥ 0.");
   if (!["480P", "720P", "1080P"].includes(p.maxResolution)) throw bad("Salvar plano", "Resolução inválida.");
   if (p.priceCents != null && (!Number.isInteger(p.priceCents) || p.priceCents < 0)) throw bad("Salvar plano", "Preço inválido.");
+  const mvw = p.maxVideosPerWeek ?? 7; if (!Number.isInteger(mvw) || mvw < 0) throw bad("Salvar plano", "Vídeos por semana deve ser inteiro ≥ 0 (0 = sem limite).");
   const dup = db().prepare("SELECT id FROM plans WHERE name=?").get(p.name.trim()) as { id: string } | undefined;
   if (dup && dup.id !== p.id) throw bad("Salvar plano", "Já existe um plano com esse nome.");
   if (p.id) {
     if (!db().prepare("SELECT 1 FROM plans WHERE id=?").get(p.id)) throw bad("Salvar plano", "Plano não encontrado.");
-    db().prepare("UPDATE plans SET name=?,monthly_credits=?,max_duration_sec=?,max_ai_clips=?,max_resolution=?,price_cents=?,active=? WHERE id=?")
-      .run(p.name.trim(), p.monthlyCredits, p.maxDurationSec, p.maxAiClips, p.maxResolution, p.priceCents, p.active ? 1 : 0, p.id);
+    db().prepare("UPDATE plans SET name=?,monthly_credits=?,max_duration_sec=?,max_ai_clips=?,max_resolution=?,price_cents=?,active=?,max_videos_per_week=? WHERE id=?")
+      .run(p.name.trim(), p.monthlyCredits, p.maxDurationSec, p.maxAiClips, p.maxResolution, p.priceCents, p.active ? 1 : 0, mvw, p.id);
+    if (p.isDefault) { db().prepare("UPDATE plans SET is_default=0").run(); db().prepare("UPDATE plans SET is_default=1 WHERE id=?").run(p.id); }
     audit(actorId, null, "admin.plan.update", p.id); return p.id;
   }
   const id = uid();
-  db().prepare("INSERT INTO plans(id,name,monthly_credits,max_duration_sec,max_ai_clips,max_resolution,price_cents,active,created_at) VALUES(?,?,?,?,?,?,?,?,?)")
-    .run(id, p.name.trim(), p.monthlyCredits, p.maxDurationSec, p.maxAiClips, p.maxResolution, p.priceCents, p.active ? 1 : 0, now());
+  db().prepare("INSERT INTO plans(id,name,monthly_credits,max_duration_sec,max_ai_clips,max_resolution,price_cents,active,created_at,max_videos_per_week) VALUES(?,?,?,?,?,?,?,?,?,?)")
+    .run(id, p.name.trim(), p.monthlyCredits, p.maxDurationSec, p.maxAiClips, p.maxResolution, p.priceCents, p.active ? 1 : 0, now(), mvw);
+  if (p.isDefault) { db().prepare("UPDATE plans SET is_default=0").run(); db().prepare("UPDATE plans SET is_default=1 WHERE id=?").run(id); }
   audit(actorId, null, "admin.plan.create", id); return id;
 }
-export const listPlans = (actorId: string) => { assertOwner(actorId); return db().prepare("SELECT * FROM plans ORDER BY created_at").all() as { id: string; name: string; monthly_credits: number; max_duration_sec: number; max_ai_clips: number; max_resolution: string; price_cents: number | null; active: number }[]; };
+export const listPlans = (actorId: string) => { assertOwner(actorId); return db().prepare("SELECT * FROM plans ORDER BY created_at").all() as { id: string; name: string; monthly_credits: number; max_duration_sec: number; max_ai_clips: number; max_resolution: string; price_cents: number | null; active: number; max_videos_per_week: number; is_default: number }[]; };
 
 /** Todos os números vêm do banco. Onde não há dado real (receita, custo em dinheiro), devolve null — nunca estima. */
 export function metrics(actorId: string) {

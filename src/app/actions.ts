@@ -10,6 +10,7 @@ import { createSession, destroySession, ownedChannel, requireUser } from "@/lib/
 import { generateChannelPackage, generateSyllabus, PRESETS, type Identity, type Metadata } from "@/lib/ai-tasks";
 import { createCharacter, deleteCharacter, getCharacter } from "@/lib/characters";
 import { startSceneClip, retrySceneClip } from "@/lib/scene";
+import { authorizeVideo, refundVideo } from "@/lib/plans";
 import { AppError, toView, notConfigured, httpJson, type ErrView } from "@/lib/errors";
 import { errQuery } from "@/lib/flash";
 import { authUrl, disconnect, fetchStats, getAccount, newState, saveCreds, verifyAccount, applyChannelSettings, applyBanner } from "@/lib/youtube";
@@ -202,8 +203,12 @@ export async function createVideo(_: FormState, f: FormData): Promise<FormState>
   if ((o.aiClips ?? 0) > 0 && !resolve("video", user.id, o.videoProvider, true)) return fail(notConfigured("Vídeo por IA", "Gerar clipes de vídeo", ["provedor de vídeo"], "Configure em Configurações → Provedores de IA → Vídeo generativo, ou deixe \"Clipes de vídeo por IA\" em 0."), "Gerar vídeo", "Vídeo por IA", user.id, ch.id);
   if (!script && !resolve("ai", user.id)) return fail(notConfigured("IA", "Escrever o roteiro", ["ANTHROPIC_API_KEY ou OPENAI_API_KEY"], "Configure um provedor em Configurações → Provedores de IA, ou cole um roteiro próprio para renderizar sem IA."), "Gerar vídeo por tema", "IA", user.id, ch.id);
   const id = uid();
-  db().prepare("INSERT INTO videos(id,channel_id,topic,mode,duration_sec,aspect,script,options_json,status,stage,created_at) VALUES(?,?,?,?,?,?,?,?,'QUEUED','researching',?)")
-    .run(id, ch.id, topic, script ? "SCRIPT" : "TOPIC", dur, aspect, script || null, JSON.stringify(o), now());
+  try { authorizeVideo(user.id, { videoId: id, durationSec: dur, aiClips: o.aiClips ?? 0, resolution: o.clipResolution ?? "480P" }); }
+  catch (e) { return fail(e, "Criar vídeo", "Plano e créditos", user.id, ch.id); }
+  try {
+    db().prepare("INSERT INTO videos(id,channel_id,topic,mode,duration_sec,aspect,script,options_json,status,stage,created_at) VALUES(?,?,?,?,?,?,?,?,'QUEUED','researching',?)")
+      .run(id, ch.id, topic, script ? "SCRIPT" : "TOPIC", dur, aspect, script || null, JSON.stringify(o), now());
+  } catch (e) { refundVideo(user.id, id); return fail(e, "Criar vídeo", "Banco de dados", user.id, ch.id); }
   startRenderJob(id); audit(user.id, ch.id, "video.create", id);
   redirect(`/channels/${ch.id}/videos/${id}`);
 }

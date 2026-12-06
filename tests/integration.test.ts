@@ -397,4 +397,31 @@ test("Remodelagem: análise + plano com filtro anti-cópia (nome e títulos), ra
   assert.equal(rev.data.publicadosOuAgendados, 0); assert.ok(rm.lastReport("u1", "rc1")); assert.equal(rm.lastReport("u2", "rc1"), undefined);
   await assert.rejects(() => rm.reviewChannel({ userId: "u2", channelId: "rc1" }), /Canal não encontrado/);
 });
+test("Plano generoso: 1000 créditos/mês, 7 vídeos/semana, máx. 30 min; cobra 1 crédito/min, idempotente, dono isento", async () => {
+  const { db } = await L(); const pl = await import("../src/lib/plans.ts"); const d = db.db();
+  const def = d.prepare("SELECT * FROM plans WHERE is_default=1").get() as any;
+  assert.equal(def.monthly_credits, 1000); assert.equal(def.max_videos_per_week, 7); assert.equal(def.max_duration_sec, 1800);
+  d.prepare("INSERT INTO users(id,email,password_hash,created_at) VALUES('gen','gen@t.test','x',?)").run(new Date().toISOString());
+  const t0 = new Date("2026-03-10T12:00:00Z");
+  assert.equal(pl.ensureMonthlyGrant("gen", t0), 1000); assert.equal(pl.ensureMonthlyGrant("gen", t0), 0, "crédito mensal idempotente"); assert.equal(pl.balanceOf("gen"), 1000);
+  assert.equal(pl.ensureMonthlyGrant("gen", new Date("2026-04-01T00:00:00Z")), 1000, "novo mês, novo crédito");
+  assert.equal(pl.videoCost(60), 1); assert.equal(pl.videoCost(61), 2); assert.equal(pl.videoCost(1800), 30); assert.equal(pl.videoCost(10), 1);
+  const a = (id: string, sec: number, clips = 0, res = "480P") => ({ videoId: id, durationSec: sec, aiClips: clips, resolution: res });
+  assert.throws(() => pl.authorizeVideo("gen", a("v31", 1860), t0), /até 30 min/);
+  assert.throws(() => pl.authorizeVideo("gen", a("vc", 60, 13), t0), /clipes/);
+  assert.throws(() => pl.authorizeVideo("gen", a("vr", 60, 2, "4K"), t0), /até 1080P/);
+  const base = new Date("2026-04-02T12:00:00Z");
+  for (let i = 1; i <= 7; i++) assert.equal(pl.authorizeVideo("gen", a("w" + i, 1800), new Date(base.getTime() + i * 3600e3)).cost, 30);
+  assert.equal(pl.authorizeVideo("gen", a("w1", 1800), new Date(base.getTime() + 8 * 3600e3)).charged, false, "mesmo vídeo nunca cobra duas vezes");
+  assert.throws(() => pl.authorizeVideo("gen", a("w8", 60), new Date(base.getTime() + 9 * 3600e3)), /7 vídeos por semana/);
+  assert.equal(pl.balanceOf("gen"), 2000 - 210);
+  assert.equal(pl.authorizeVideo("gen", a("w8", 60), new Date(base.getTime() + 8 * 864e5)).cost, 1, "janela móvel de 7 dias libera vaga");
+  pl.refundVideo("gen", "w8"); assert.equal(pl.balanceOf("gen"), 2000 - 210);
+  d.prepare("INSERT INTO users(id,email,password_hash,created_at) VALUES('poor','poor@t.test','x',?)").run(new Date().toISOString());
+  d.prepare("UPDATE plans SET monthly_credits=5 WHERE id=?").run(def.id);
+  assert.throws(() => pl.authorizeVideo("poor", a("p1", 600), t0), /Créditos insuficientes/); assert.equal(pl.balanceOf("poor"), 5);
+  d.prepare("UPDATE plans SET monthly_credits=1000 WHERE id=?").run(def.id);
+  assert.equal(pl.authorizeVideo("own", a("o1", 3600, 99), t0).cost, 0, "proprietário sem limites");
+});
+
 test("teardown", async () => { await S.close(); });
