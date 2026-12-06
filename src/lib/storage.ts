@@ -5,7 +5,7 @@ import { db, now } from "./db";
 import { uid } from "./crypto";
 
 /** Driver local de armazenamento. Aponte MEDIA_DIR para um volume persistente (disco montado/NFS). */
-export const mediaRoot = () => path.resolve(process.env.MEDIA_DIR ?? path.join(process.cwd(), "data", "media"));
+export const mediaRoot = () => path.resolve(process.env.MEDIA_DIR ?? path.join(process.env.VERCEL ? "/tmp/social-manager" : path.join(process.cwd(), "data"), "media"));
 
 export type AssetRow = { id: string; user_id: string; channel_id: string | null; video_id: string | null; kind: string; path: string; mime: string;
   bytes: number; duration: number | null; width: number | null; height: number | null; source: string | null; meta_json: string | null };
