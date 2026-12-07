@@ -81,6 +81,9 @@ export async function authorizeVideo(tx: Prisma.TransactionClient, a: { workspac
   // Uma cobrança por vez por workspace (conta semanal e saldo não podem correr em paralelo).
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'credits:' + a.workspaceId}))`;
   if (await isExemptWorkspace(tx, a.workspaceId)) return { cost: 0, charged: false };
+  // "Minhas chaves": o cliente paga direto ao provedor; créditos, plano e limite semanal valem só para o uso da plataforma.
+  const mode = await tx.workspace.findUnique({ where: { id: a.workspaceId }, select: { apiMode: true } });
+  if (mode?.apiMode === 'BYOK') return { cost: 0, charged: false };
   const plan = await effectivePlan(tx, a.workspaceId);
   if (!plan) return { cost: 0, charged: false };
   const cost = videoCredits(a.durationSec);

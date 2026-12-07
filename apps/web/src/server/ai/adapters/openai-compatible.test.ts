@@ -32,7 +32,9 @@ describe('OpenAICompatibleAdapter', () => {
     expect(m).toHaveLength(5); // duplicata removida
     expect(m[0]).toMatchObject({ providerModelId: 'openai/gpt-5', displayName: 'GPT 5', modalities: ['TEXT'] });
     expect(m[0]!.pricing).toEqual({ inputPerMTok: 3, outputPerMTok: 15 });
-    expect(m.map((x) => x.modalities[0])).toEqual(['TEXT', 'VIDEO', 'IMAGE', 'AUDIO', 'TEXT']);
+    // vídeo NUNCA só pelo nome: gateway compatível com a OpenAI não tem adapter de vídeo (google/veo-3 fica sem modalidade)
+    expect(m.map((x) => x.modalities[0])).toEqual(['TEXT', undefined, 'IMAGE', 'AUDIO', 'TEXT']);
+    expect(m[1]!.modalities).toEqual([]);
     expect(m[4]!.modalities).toEqual(['TEXT', 'IMAGE']);
   });
 

@@ -128,9 +128,17 @@ enum LedgerType {
 
 // ───────────────────────── Núcleo ─────────────────────────
 
+enum ApiMode {
+  /// Usa os provedores da plataforma; paga em créditos do plano.
+  PLATFORM
+  /// Usa as chaves do próprio cliente ("Minhas APIs"); o cliente paga direto ao provedor.
+  BYOK
+}
+
 model Workspace {
   id        String   @id @default(cuid())
   name      String
+  apiMode   ApiMode  @default(PLATFORM)
   createdAt DateTime @default(now())
 
   members       Member[]
@@ -375,6 +383,8 @@ model AIProvider {
   isActive         Boolean        @default(true)
   /// Provedor principal: o roteamento automático prefere os modelos dele.
   isPrimary        Boolean        @default(false)
+  /// Provedor da PLATAFORMA (cadastrado pela equipe): clientes no modo PLATFORM podem usá-lo, sem ver a chave.
+  isPlatform       Boolean        @default(false)
   lastTestedAt     DateTime?
   lastTestOk       Boolean?
   lastTestError    String?
@@ -446,6 +456,8 @@ model AIJob {
   estimatedCost     Decimal?      @db.Decimal(14, 6)
   /// Valor retido na carteira enquanto o job está QUEUED/RUNNING; zerado ao concluir.
   reservedAmount    Decimal       @default(0) @db.Decimal(14, 6)
+  /// Custo pago pela plataforma (cliente em modo PLATFORM): registra o custo real, mas não debita a carteira do cliente.
+  platformPaid      Boolean       @default(false)
   actualCost        Decimal?      @db.Decimal(14, 6)
   costSource        CostSource?
   currency          String        @default("USD")

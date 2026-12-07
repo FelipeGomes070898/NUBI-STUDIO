@@ -1,5 +1,6 @@
 import Decimal from 'decimal.js';
 import { prisma, Prisma, type VideoProject, type VideoProjectStatus, type VideoScene } from '@social-manager/db';
+import { aiContext, PLATFORM_EMPTY_HINT } from '../ai/context';
 import { normalizeLanguage } from '../ai/language';
 import { isSupported } from '../ai/adapters';
 import { pollVideoJob, runAIJob } from '../ai/jobs';
@@ -68,12 +69,14 @@ const scriptTokens = (clips: number) => Math.min(16_000, Math.max(2000, clips * 
 // ── Estimativa e criação ──────────────────────────────────
 
 async function routeEstimate(workspaceId: string, task: Parameters<typeof planRoute>[0]['task'], request: Parameters<typeof planRoute>[0]['request']) {
-  await ensureReferencePrices(workspaceId);
+  const ctx = await aiContext(workspaceId);
+  await ensureReferencePrices(ctx.prefWorkspaceId);
   const [providers, models, pref] = await Promise.all([
-    prisma.aIProvider.findMany({ where: { workspaceId } }),
-    prisma.aIModel.findMany({ where: { provider: { workspaceId } } }),
-    prisma.aITaskPreference.findUnique({ where: { workspaceId_task: { workspaceId, task } } }),
+    prisma.aIProvider.findMany({ where: ctx.providerWhere }),
+    prisma.aIModel.findMany({ where: { provider: ctx.providerWhere } }),
+    prisma.aITaskPreference.findUnique({ where: { workspaceId_task: { workspaceId: ctx.prefWorkspaceId, task } } }),
   ]);
+  if (ctx.platformPaid && providers.length === 0) throw new UserError(PLATFORM_EMPTY_HINT);
   try {
     const plan = planRoute({ task, request, providers, models: models.map((m) => ({ ...m, pricing: parsePricing(m.pricing) })), preference: pref, isSupported });
     return { model: plan.entries[0]!.model.displayName, estimate: plan.entries[0]!.estimate };
@@ -125,6 +128,7 @@ export async function estimateProject(workspaceId: string, o: { idea: string; du
         ]),
       ];
   const wallet = await prisma.wallet.findUniqueOrThrow({ where: { workspaceId } });
+  const platformPaid = (await aiContext(workspaceId)).platformPaid;
   let total = new Decimal(0);
   const parts: Record<string, { model: string; cost: Decimal | null }> = {};
   for (const it of items) {
@@ -135,7 +139,8 @@ export async function estimateProject(workspaceId: string, o: { idea: string; du
       if (it.optional && e instanceof UserError) continue; // sem modelo para uma etapa opcional: segue sem ela
       throw e;
     }
-    if (r.estimate === null && !wallet.allowUnpricedModels) {
+    // Modelo da plataforma sem preço: o custo não seria controlado, então bloqueia (a equipe precisa cadastrar o preço).
+    if (r.estimate === null && (platformPaid || !wallet.allowUnpricedModels)) {
       throw new UserError(`O modelo "${r.model}" (${TASK_LABEL[it.task]}) não tem preço cadastrado. Informe o preço em Central de IA → Modelos para o custo poder ser controlado.`);
     }
     parts[it.task] = { model: r.model, cost: parts[it.task] ? (parts[it.task]!.cost ?? new Decimal(0)).add(r.estimate ?? 0) : r.estimate };
@@ -143,7 +148,7 @@ export async function estimateProject(workspaceId: string, o: { idea: string; du
   }
   const spend = await readSpend(prisma, workspaceId);
   const free = dec(wallet.balance).sub(spend.reserved);
-  return { total, free, parts, totalSeconds };
+  return { total, free, parts, totalSeconds, platformPaid };
 }
 
 export interface CreateProjectInput {
@@ -222,7 +227,7 @@ export async function createVideoProject(input: CreateProjectInput) {
   const durations = isDoc ? [] : plan ? plan.durations : planDurations(target, allowedClipSeconds());
   const autoCast = !isDoc && input.autoCast !== false; // vídeo longo não usa elenco de personagens
   const est = await estimateProject(input.workspaceId, { idea: prompt, durations, scriptMode: !!plan, autoCast, ...(isDoc ? { doc: { scenes: docScenes, seconds: target, sourceMode, voice: voice === 'tts' } } : {}) });
-  if (est.free.lt(est.total)) {
+  if (!est.platformPaid && est.free.lt(est.total)) {
     throw new UserError(`Saldo insuficiente para este vídeo: custo máximo estimado US$ ${est.total.toFixed(2)} (${durations.length} cena(s), ${est.totalSeconds}s de vídeo); disponível US$ ${est.free.toFixed(2)}. Registre crédito em Custos.`);
   }
 

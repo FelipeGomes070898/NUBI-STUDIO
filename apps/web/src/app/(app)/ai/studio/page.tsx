@@ -1,3 +1,4 @@
+import { aiContext } from '@/server/ai/context';
 import { LANGUAGES } from '@/server/ai/language';
 import { prisma } from '@social-manager/db';
 import { Flash, type Search } from '@/components/Flash';
@@ -17,8 +18,10 @@ const STATUS_LABEL = { SUCCEEDED: 'concluído', FAILED: 'falhou', RUNNING: 'em e
 export default async function StudioPage({ searchParams }: { searchParams: Search }) {
   const q = await searchParams;
   const ws = await getWorkspace();
+  const ctx = await aiContext(ws.id);
   const [models, clients, history, selected] = await Promise.all([
-    prisma.aIModel.findMany({
+    // Cliente no modo plataforma: só "Automático" (não expõe quais modelos/provedores a plataforma usa).
+    ctx.platformPaid ? Promise.resolve([] as Array<{ id: string; displayName: string; modalities: string[]; provider: { name: string; adapter: string } }>) : prisma.aIModel.findMany({
       where: { isActive: true, provider: { workspaceId: ws.id, isActive: true } },
       orderBy: [{ displayName: 'asc' }],
       include: { provider: { select: { name: true, adapter: true } } },

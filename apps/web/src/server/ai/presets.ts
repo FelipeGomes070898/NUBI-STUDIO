@@ -32,6 +32,26 @@ export const PRESETS: ProviderPreset[] = [
     keyUrl: 'https://platform.openai.com/api-keys', does: ['TEXT', 'IMAGE', 'AUDIO'],
     note: 'Texto, imagem (thumbnail com o modelo de imagem do ChatGPT) e narração. Precisa de saldo na conta da OpenAI.',
   },
+  {
+    id: 'groq', name: 'Groq', adapter: 'OPENAI_COMPATIBLE', baseUrl: 'https://api.groq.com/openai/v1',
+    keyUrl: 'https://console.groq.com/keys', does: ['TEXT', 'AUDIO'],
+    note: 'Texto muito rápido (Llama, gpt-oss) e voz (Orpheus). O plano gratuito tem limite de tokens por minuto: se passar, o sistema espera o tempo que o Groq mandar e tenta de novo. Modelos Whisper e guard não geram conteúdo e ficam desativados.',
+  },
+  {
+    id: 'nvidia', name: 'NVIDIA NIM', adapter: 'OPENAI_COMPATIBLE', baseUrl: 'https://integrate.api.nvidia.com/v1',
+    keyUrl: 'https://build.nvidia.com/settings/api-keys', does: ['TEXT'],
+    note: 'Texto com Llama, Mistral, Nemotron e outros hospedados pela NVIDIA. Crie a chave em build.nvidia.com.',
+  },
+  {
+    id: 'mistral', name: 'Mistral AI', adapter: 'OPENAI_COMPATIBLE', baseUrl: 'https://api.mistral.ai/v1',
+    keyUrl: 'https://console.mistral.ai/api-keys', does: ['TEXT'],
+    note: 'Texto com os modelos Mistral. Funciona bem para roteiro e legendas em vários idiomas.',
+  },
+  {
+    id: 'openrouter', name: 'OpenRouter', adapter: 'OPENAI_COMPATIBLE', baseUrl: 'https://openrouter.ai/api/v1',
+    keyUrl: 'https://openrouter.ai/keys', does: ['TEXT', 'IMAGE'],
+    note: 'Uma chave para centenas de modelos de vários provedores (texto e imagem). Serve também de reserva quando um provedor está no limite.',
+  },
 ];
 
 export function defaultBaseUrl(adapter: AIAdapterType): string {

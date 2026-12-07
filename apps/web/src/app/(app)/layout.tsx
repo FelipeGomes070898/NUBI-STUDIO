@@ -32,7 +32,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           <div className="logo">◈ Social Manager <small>2.0</small></div>
           <p className="muted">MENU PRINCIPAL</p>
           <nav>
-            {NAV.filter(([, , , perm]) => !perm || can(me.role, perm)).map(([href, icon, label]) => (
+            {NAV.map(([href, icon, label, perm]) => [href, icon, href === '/ai' && !can(me.role, 'providers.platform') ? 'Minhas APIs' : label, perm] as (typeof NAV)[number]).filter(([, , , perm]) => !perm || can(me.role, perm)).map(([href, icon, label]) => (
               <NavLink key={href} href={href} icon={icon}>{label}</NavLink>
             ))}
           </nav>

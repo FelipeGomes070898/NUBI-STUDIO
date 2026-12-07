@@ -2,6 +2,7 @@ import { prisma, Prisma, type AIAdapterType, type AIModality, type AIProviderKin
 import { decryptSecret, encryptSecret, secretHint } from '../crypto';
 import { UserError } from '../errors';
 import { createAdapter } from './adapters';
+import { correctedModalities } from './catalog';
 import { defaultFor } from './defaults';
 import { defaultBaseUrl } from './presets';
 import { parsePricing } from './pricing';
@@ -124,9 +125,12 @@ export async function syncProviderModels(workspaceId: string, providerId: string
         created++;
       } else {
         const refreshPrice = d.pricing && cur.pricingSource !== 'MANUAL';
+        // Cadastros antigos classificados errado (Orpheus/Whisper como texto, "sora" como vídeo…) são corrigidos e,
+        // se não servem a nenhuma geração, desativados.
+        const fixed = provider.adapter === 'OPENAI_COMPATIBLE' ? correctedModalities(cur.providerModelId, cur.modalities) : null;
         await tx.aIModel.update({
           where: { id: cur.id },
-          data: { displayName: d.displayName, ...(refreshPrice ? { pricing: d.pricing as Prisma.InputJsonValue, pricingSource: 'PROVIDER' } : {}) },
+          data: { displayName: d.displayName, ...(fixed ? { modalities: fixed, ...(fixed.length === 0 ? { isActive: false } : {}) } : {}), ...(refreshPrice ? { pricing: d.pricing as Prisma.InputJsonValue, pricingSource: 'PROVIDER' } : {}) },
         });
         updated++;
       }

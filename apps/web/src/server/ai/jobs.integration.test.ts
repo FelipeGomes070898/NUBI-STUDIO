@@ -219,7 +219,7 @@ d('AI jobs + carteira (Postgres real)', () => {
     expect(a.status).toBe('SUCCEEDED');
     expect(a.actualCost!.toString()).toBe('0.03');
 
-    await expect(jobs.runAIJob({ workspaceId: ws, task: 'VIDEO', prompt: 'x', requestedModelId: by('veo-3').id })).rejects.toThrow(/suporte pendente/);
+    await expect(jobs.runAIJob({ workspaceId: ws, task: 'VIDEO', prompt: 'x', requestedModelId: by('veo-3').id })).rejects.toThrow(/indisponível para Gerar vídeos/); // veo-3 num gateway compatível com OpenAI não é vídeo (sem adapter), nunca só pelo nome
   });
 
   it('modelo sem preço é bloqueado por padrão e liberado por configuração', async () => {

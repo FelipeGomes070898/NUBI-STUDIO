@@ -1,6 +1,8 @@
 'use server';
 import type { AIModality, AITask } from '@social-manager/db';
 import { run } from '@/lib/action';
+import { requirePermission, requireSession } from '@/lib/auth';
+import { setApiMode, setProviderPlatform } from '@/server/ai/apimode';
 import { bool, oneOf, str } from '@/lib/form';
 import {
   applyRecommendedDefaults, createProvider, deleteProvider, rotateProviderKey, saveTaskPreference, setPrimaryProvider, setProviderActive, syncProviderModels, testProvider, updateModel,
@@ -123,5 +125,22 @@ export async function savePreferenceAction(fd: FormData) {
       fallbackModelIds: fd.getAll('fallbackModelIds').map(String).filter(Boolean),
     });
     return 'Preferência da tarefa salva.';
+  });
+}
+
+export async function setApiModeAction(fd: FormData) {
+  const me = await requireSession();
+  await run('/ai', async (ws) => {
+    await setApiMode(me, ws, str(fd, 'mode'));
+    return str(fd, 'mode') === 'BYOK' ? 'Agora você usa as suas chaves. O custo é cobrado direto pelo provedor.' : 'Agora você usa as APIs da plataforma. O uso consome créditos do seu plano.';
+  });
+}
+
+export async function setPlatformAction(fd: FormData) {
+  const me = await requirePermission('providers.platform');
+  await run('/ai', async (ws) => {
+    const on = str(fd, 'platform') === 'true';
+    await setProviderPlatform(me, ws, str(fd, 'entityId'), on);
+    return on ? 'Provedor liberado para os clientes (eles não veem a chave).' : 'Provedor retirado da plataforma.';
   });
 }

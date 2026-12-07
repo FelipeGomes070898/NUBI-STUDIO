@@ -1,3 +1,4 @@
+import { aiContext, PLATFORM_EMPTY_HINT } from './context';
 import Decimal from 'decimal.js';
 import { prisma, Prisma, type AIJob, type AITask } from '@social-manager/db';
 import { checkBudget } from '../billing/budget';
@@ -51,13 +52,15 @@ export async function submitAIJob(input: SubmitInput): Promise<string> {
   if (TASK_MODALITY[task] === 'IMAGE') params.imageCount = 1;
 
   await reapStaleJobs(workspaceId);
-  await ensureReferencePrices(workspaceId);
+  const ctx = await aiContext(workspaceId);
+  await ensureReferencePrices(ctx.prefWorkspaceId);
 
   const [providers, models, pref] = await Promise.all([
-    prisma.aIProvider.findMany({ where: { workspaceId } }),
-    prisma.aIModel.findMany({ where: { provider: { workspaceId } } }),
-    prisma.aITaskPreference.findUnique({ where: { workspaceId_task: { workspaceId, task } } }),
+    prisma.aIProvider.findMany({ where: ctx.providerWhere }),
+    prisma.aIModel.findMany({ where: { provider: ctx.providerWhere } }),
+    prisma.aITaskPreference.findUnique({ where: { workspaceId_task: { workspaceId: ctx.prefWorkspaceId, task } } }),
   ]);
+  if (ctx.platformPaid && providers.length === 0) throw new UserError(PLATFORM_EMPTY_HINT);
 
   let plan;
   try {
@@ -67,7 +70,7 @@ export async function submitAIJob(input: SubmitInput): Promise<string> {
       providers,
       models: models.map((m) => ({ ...m, pricing: parsePricing(m.pricing) })),
       preference: pref,
-      requestedModelId: input.requestedModelId || null,
+      requestedModelId: ctx.platformPaid ? null : input.requestedModelId || null, // na plataforma o modelo é decidido pela equipe
       isSupported,
     });
   } catch (e) {
@@ -98,7 +101,13 @@ export async function submitAIJob(input: SubmitInput): Promise<string> {
     const skipped: string[] = [];
     let chosen: { entry: RouteEntry; reserve: Decimal } | null = null;
     for (const entry of plan.entries) {
-      const verdict = checkBudget(entry.estimate, snapshot);
+      // Plataforma paga: o cliente não tem carteira em dólar; os créditos do plano limitam o uso.
+      // Mas modelo sem preço continua bloqueado: o custo da plataforma precisa ser controlável.
+      const verdict = ctx.platformPaid
+        ? entry.estimate === null
+          ? ({ ok: false, reason: 'Este modelo da plataforma não tem preço cadastrado, então o custo não pode ser controlado. A equipe precisa informar o preço em Central de IA → Modelos.' } as const)
+          : ({ ok: true, reserve: new Decimal(0) } as const)
+        : checkBudget(entry.estimate, snapshot);
       if (verdict.ok) {
         chosen = { entry, reserve: verdict.reserve };
         break;
@@ -124,6 +133,7 @@ export async function submitAIJob(input: SubmitInput): Promise<string> {
         params: params as Prisma.InputJsonValue,
         estimatedCost: entry.estimate?.toString() ?? null,
         reservedAmount: reserve.toString(),
+        platformPaid: ctx.platformPaid,
       },
     });
     return job.id;
@@ -209,7 +219,7 @@ async function saveOutput(key: string, data: Uint8Array, mime: string, out: Part
 
 /** Fecha o job: libera a reserva e, havendo custo confirmado, lança o débito na carteira (atômico). */
 async function settle(
-  job: Pick<AIJob, 'id' | 'workspaceId' | 'clientId' | 'providerModelId' | 'task'>,
+  job: Pick<AIJob, 'id' | 'workspaceId' | 'clientId' | 'providerModelId' | 'task' | 'platformPaid'>,
   r: { status: 'SUCCEEDED' | 'FAILED'; data: Partial<Prisma.AIJobUpdateInput>; actual: { cost: Decimal; source: 'REPORTED' | 'COMPUTED' } | null },
 ) {
   await prisma.$transaction(async (tx) => {
@@ -228,7 +238,8 @@ async function settle(
         costSource: confirmed?.source ?? null,
       },
     });
-    if (confirmed && confirmed.cost.gt(0)) {
+    // Plataforma paga: o custo real fica no job (actualCost), sem debitar a carteira do cliente.
+    if (confirmed && confirmed.cost.gt(0) && !job.platformPaid) {
       await postLedger(tx, {
         workspaceId: job.workspaceId,
         clientId: job.clientId,

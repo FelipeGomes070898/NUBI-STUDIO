@@ -8,8 +8,11 @@ import { parsePricing } from '@/server/ai/pricing';
 import { TASK_LABEL, TASK_MODALITY } from '@/server/ai/types';
 import { ensureReferencePrices } from '@/server/ai/providers';
 import { getWorkspace } from '@/server/workspace';
+import { requireSession } from '@/lib/auth';
+import { can } from '@/server/rbac';
+import { aiContext } from '@/server/ai/context';
 import {
-  activateModelAction, applyDefaultsAction, createPresetAction, createProviderAction, deleteProviderAction, primaryProviderAction, rotateKeyAction, saveModelAction, savePreferenceAction, syncModelsAction, testProviderAction, toggleProviderAction,
+  activateModelAction, setApiModeAction, setPlatformAction, applyDefaultsAction, createPresetAction, createProviderAction, deleteProviderAction, primaryProviderAction, rotateKeyAction, saveModelAction, savePreferenceAction, syncModelsAction, testProviderAction, toggleProviderAction,
 } from './actions';
 
 export const dynamic = 'force-dynamic';
@@ -25,7 +28,10 @@ const PRICE_FIELDS: Array<[string, string]> = [
 export default async function AIPage({ searchParams }: { searchParams: Search }) {
   const q = await searchParams;
   const search = (q.q ?? '').trim();
+  const me = await requireSession();
   const ws = await getWorkspace();
+  const staff = can(me.role, 'providers.platform');
+  const ctx = await aiContext(ws.id);
   await ensureReferencePrices(ws.id); // custo pré-configurado: modelos conhecidos sem preço recebem o de referência
   const [providers, prefs, active, catalog] = await Promise.all([
     prisma.aIProvider.findMany({ where: { workspaceId: ws.id }, orderBy: { createdAt: 'asc' }, include: { _count: { select: { models: true } } } }),
@@ -42,11 +48,30 @@ export default async function AIPage({ searchParams }: { searchParams: Search })
     <>
       <div className="pageHead">
         <div>
-          <h1>Central de IA</h1>
+          <h1>{staff ? 'Central de IA' : 'Minhas APIs'}</h1>
           <p>Conecte um gateway unificado (uma chave para vários modelos) e escolha, por tarefa, entre seleção automática ou modelo fixo. As chaves são criptografadas no servidor e nunca voltam ao navegador. Consumo e preços seguem o contrato com cada provedor.</p>
         </div>
       </div>
       <Flash ok={q.ok} error={q.error} />
+
+      {!staff && (
+        <div className="card">
+          <h3>Como você quer usar a IA?</h3>
+          <p className="dim" style={{ margin: '4px 0 10px', fontSize: 13 }}>
+            <strong>APIs da plataforma</strong>: você não precisa de chave nenhuma; o uso consome os créditos do seu plano.{' '}
+            <strong>Minhas chaves</strong>: você usa as suas próprias chaves (abaixo) e paga direto ao provedor; os créditos do plano não são usados.
+          </p>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+            <span className={`badge ${ctx.mode === 'PLATFORM' ? 'ok' : ''}`}>{ctx.mode === 'PLATFORM' ? 'Usando: APIs da plataforma' : 'Usando: minhas chaves'}</span>
+            {ctx.mode === 'OWN' ? (
+              <form action={setApiModeAction}><input type="hidden" name="mode" value="PLATFORM" /><button className="secondary small">Usar APIs da plataforma</button></form>
+            ) : (
+              <form action={setApiModeAction}><input type="hidden" name="mode" value="BYOK" /><button className="secondary small">Usar minhas chaves</button></form>
+            )}
+          </div>
+        </div>
+      )}
+      {staff && <p className="dim" style={{ margin: '0 0 8px', fontSize: 12 }}>Provedores marcados como <strong>plataforma</strong> ficam disponíveis para os clientes que usam as APIs da plataforma (eles nunca veem a chave; o custo real de cada geração fica registrado). Defina também os preços dos modelos: sem preço, o modelo da plataforma é bloqueado.</p>}
 
       <div className="section"><div><h2>1. Provedores</h2><p>Gateway unificado como principal; provedores individuais podem ser adicionados também.</p></div></div>
       {providers.map((p) => {
@@ -55,7 +80,7 @@ export default async function AIPage({ searchParams }: { searchParams: Search })
           <div className="card" key={p.id}>
             <div className="row" style={{ alignItems: 'center' }}>
               <div>
-                <h3>{p.name} {p.isPrimary && <span className="badge ok">principal</span>} <span className="badge">{p.kind === 'UNIFIED' ? 'gateway unificado' : 'individual'}</span> {!p.isActive && <span className="badge off">desativado</span>}</h3>
+                <h3>{p.name} {p.isPrimary && <span className="badge ok">principal</span>} {p.isPlatform && <span className="badge ok">plataforma</span>} <span className="badge">{p.kind === 'UNIFIED' ? 'gateway unificado' : 'individual'}</span> {!p.isActive && <span className="badge off">desativado</span>}</h3>
                 <div className="dim" style={{ fontSize: 12, marginTop: 6 }}>{p.baseUrl} · chave {p.secretHint} · {p._count.models} modelos no catálogo · executa: {sup}{keyUrlFor(p.baseUrl) && <> · <a className="keyLink" style={{ marginTop: 0 }} href={keyUrlFor(p.baseUrl)!} target="_blank" rel="noopener noreferrer">abrir página das chaves ↗</a></>}</div>
                 <div style={{ fontSize: 12, marginTop: 6 }}>
                   {p.lastTestedAt ? (
@@ -69,6 +94,7 @@ export default async function AIPage({ searchParams }: { searchParams: Search })
                 {[['Testar conexão', testProviderAction], ['Sincronizar modelos', syncModelsAction], ['Aplicar configuração recomendada', applyDefaultsAction]].map(([label, action]) => (
                   <form key={String(label)} action={action as (fd: FormData) => Promise<void>}><input type="hidden" name="entityId" value={p.id} /><button className="small">{String(label)}</button></form>
                 ))}
+                {staff && <form action={setPlatformAction}><input type="hidden" name="entityId" value={p.id} /><input type="hidden" name="platform" value={String(!p.isPlatform)} /><button className="secondary small">{p.isPlatform ? 'Retirar da plataforma' : 'Liberar para clientes'}</button></form>}
                 {!p.isPrimary && p.isActive && <form action={primaryProviderAction}><input type="hidden" name="entityId" value={p.id} /><button className="secondary small">Tornar principal</button></form>}
                 <form action={toggleProviderAction}><input type="hidden" name="entityId" value={p.id} /><input type="hidden" name="active" value={String(!p.isActive)} /><button className="secondary small">{p.isActive ? 'Desativar' : 'Ativar'}</button></form>
               </div>
@@ -163,7 +189,7 @@ export default async function AIPage({ searchParams }: { searchParams: Search })
               <details>
                 <summary>
                   <strong style={{ color: 'var(--text)' }}>{m.displayName}</strong> <span className="dim">{m.provider.name} · {m.providerModelId}</span>{' '}
-                  {m.modalities.map((x) => <span className="badge" key={x}>{MOD_LABEL[x]}</span>)}
+                  {m.modalities.length === 0 && <span className="badge warn" title="Transcrição, moderação, embeddings ou vídeo sem adapter: não gera texto, imagem nem voz aqui">não gera conteúdo</span>}{m.modalities.map((x) => <span className="badge" key={x}>{MOD_LABEL[x]}</span>)}
                   {m.pricing ? <span className="badge ok">preço {m.pricingSource === 'MANUAL' ? 'manual' : m.pricingSource === 'PRESET' ? 'de referência (confira)' : 'do catálogo'}</span> : <span className="badge warn">sem preço</span>}
                 </summary>
                 <form action={saveModelAction} className="stack">
@@ -191,7 +217,7 @@ export default async function AIPage({ searchParams }: { searchParams: Search })
             {catalog.map((m) => (
               <tr key={m.id}>
                 <td><strong>{m.displayName}</strong><div className="dim">{m.provider.name} · {m.providerModelId}</div></td>
-                <td>{m.modalities.map((x) => <span className="badge" key={x}>{MOD_LABEL[x]}</span>)}{m.pricing ? <span className="badge ok">com preço</span> : <span className="badge warn">sem preço</span>}</td>
+                <td>{m.modalities.length === 0 && <span className="badge warn">não gera conteúdo</span>}{m.modalities.map((x) => <span className="badge" key={x}>{MOD_LABEL[x]}</span>)}{m.pricing ? <span className="badge ok">com preço</span> : <span className="badge warn">sem preço</span>}</td>
                 <td className="num"><form action={activateModelAction}><input type="hidden" name="entityId" value={m.id} /><input type="hidden" name="q" value={search} /><button className="secondary small">Ativar</button></form></td>
               </tr>
             ))}

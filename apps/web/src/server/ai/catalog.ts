@@ -6,9 +6,15 @@ import type { ModelPricing } from './types';
  * (ex.: OpenRouter envia architecture.output_modalities). É só um PONTO DE PARTIDA: o usuário confirma/edita
  * as modalidades na tela, e a sincronização nunca sobrescreve o que ele editou.
  */
-const IMAGE_HINT = /(image|dall-?e|imagen|flux|stable-?diffusion|sdxl|midjourney|ideogram|recraft|gpt-image)/i;
-const VIDEO_HINT = /(video|veo|kling|sora|seedance|runway|luma|hailuo|wan-?\d|pika|ray-?\d)/i;
-const AUDIO_HINT = /(tts|whisper|speech|audio|voice|eleven|suno|musicgen)/i;
+const IMAGE_HINT = /(image|dall-?e|imagen|flux|stable-?diffusion|sdxl|midjourney|ideogram|recraft|gpt-image|seedream)/i;
+const VOICE_HINT = /(orpheus|\btts\b|tts-|-tts|text-to-speech|speech|playai|eleven|voice|suno|musicgen)/i;
+/** Modelos que NÃO geram conteúdo para o usuário: transcrição (entrada de áudio), classificadores de segurança, embeddings. */
+const NON_GENERATIVE = /(whisper|transcri|\bstt\b|guard|moderation|safeguard|shield|embed|rerank)/i;
+/** Geração de vídeo por nome (não confiável: só vale se o provedor tiver adapter de vídeo, ver google-gemini). */
+const VIDEO_NAME = /(video|veo|kling|sora|seedance|runway|luma|hailuo|wan-?\d|pika|ray-?\d)/i;
+
+/** Modelos que existem mas não servem a nenhuma tarefa de geração: ficam cadastrados, sem modalidade e desativados. */
+export const isNonGenerative = (id: string) => NON_GENERATIVE.test(id);
 
 export function inferModalities(id: string, raw?: unknown): AIModality[] {
   const meta = raw as { architecture?: { output_modalities?: unknown } } | undefined;
@@ -16,12 +22,25 @@ export function inferModalities(id: string, raw?: unknown): AIModality[] {
   if (Array.isArray(declared)) {
     const map: Record<string, AIModality> = { text: 'TEXT', image: 'IMAGE', video: 'VIDEO', audio: 'AUDIO' };
     const out = [...new Set(declared.map((d) => map[String(d).toLowerCase()]).filter(Boolean))];
-    if (out.length) return out;
+    if (out.length && !NON_GENERATIVE.test(id)) return out;
   }
-  if (VIDEO_HINT.test(id)) return ['VIDEO'];
+  if (NON_GENERATIVE.test(id)) return [];
+  if (VOICE_HINT.test(id)) return ['AUDIO'];
   if (IMAGE_HINT.test(id)) return ['IMAGE'];
-  if (AUDIO_HINT.test(id)) return ['AUDIO'];
+  // Vídeo só existe de verdade com adapter de vídeo (Google/Veo). Em gateway compatível com OpenAI, um nome
+  // como "sora" ou "wan-2" não vira "Vídeo" (o modelo ficaria selecionável e falharia na hora de gerar).
+  if (VIDEO_NAME.test(id)) return [];
   return ['TEXT'];
+}
+
+/** Corrige modalidade de modelo JÁ cadastrado quando a classificação antiga errou (ex.: Orpheus/Whisper marcados como texto). */
+export function correctedModalities(id: string, current: AIModality[]): AIModality[] | null {
+  const now = inferModalities(id);
+  const same = now.length === current.length && now.every((m) => current.includes(m));
+  if (same) return null;
+  const wasDefaultGuess = current.length === 1 && (current[0] === 'TEXT' || current[0] === 'VIDEO');
+  // Só mexe no que parece palpite antigo (TEXT/VIDEO) e nunca troca para TEXT: mudanças do usuário ficam como estão.
+  return wasDefaultGuess && !now.includes('TEXT') && !now.includes('VIDEO') ? now : null;
 }
 
 /** Catálogos estilo OpenRouter trazem pricing.prompt/completion em USD por TOKEN (string). */
