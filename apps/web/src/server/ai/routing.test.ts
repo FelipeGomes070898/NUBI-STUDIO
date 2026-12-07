@@ -86,3 +86,18 @@ describe('planRoute', () => {
     ).toThrow(/suporte pendente/);
   });
 });
+
+describe('troca automática: modelos que acabaram de falhar ficam de fora', () => {
+  const prov = { id: 'p', name: 'P', adapter: 'OPENAI_COMPATIBLE' as const, isActive: true, isPrimary: true };
+  const mk = (id: string, out: number) => ({ id, providerId: 'p', providerModelId: id, displayName: id, modalities: ['TEXT' as const], isActive: true, pricing: { inputPerMTok: 1, outputPerMTok: out } });
+  const base = { task: 'SCRIPT' as const, request: { prompt: 'x', params: { maxOutputTokens: 100 } }, providers: [prov], models: [mk('a', 1), mk('b', 2), mk('c', 3)], preference: null, isSupported: () => true };
+
+  it('AUTO: sem exclusão começa pelo mais barato; excluindo, vai para o próximo', () => {
+    expect(planRoute(base).entries.map((e) => e.model.id)).toEqual(['a', 'b', 'c']);
+    expect(planRoute({ ...base, excludeModelIds: ['a'] }).entries.map((e) => e.model.id)).toEqual(['b', 'c']);
+    expect(planRoute({ ...base, excludeModelIds: ['a', 'b'] }).entries.map((e) => e.model.id)).toEqual(['c']);
+  });
+  it('excluir todos: erro de roteamento (nada mais a tentar)', () => {
+    expect(() => planRoute({ ...base, excludeModelIds: ['a', 'b', 'c'] })).toThrow(/Nenhum modelo ativo/);
+  });
+});

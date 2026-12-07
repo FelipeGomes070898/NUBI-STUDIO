@@ -26,6 +26,8 @@ export interface SubmitInput {
   params?: GenerationParams;
   /** Modelo escolhido manualmente nesta geração. Vazio = usa a preferência da tarefa (manual ou automática). */
   requestedModelId?: string | null;
+  /** Uso interno da troca automática: modelos que acabaram de falhar. */
+  excludeModelIds?: string[];
 }
 
 /** Jobs que ficaram QUEUED/RUNNING (processo caiu) soltam a reserva depois de 15 min. */
@@ -70,6 +72,7 @@ export async function submitAIJob(input: SubmitInput): Promise<string> {
       providers,
       models: models.map((m) => ({ ...m, pricing: parsePricing(m.pricing) })),
       preference: pref,
+      excludeModelIds: input.excludeModelIds,
       requestedModelId: ctx.platformPaid ? null : input.requestedModelId || null, // na plataforma o modelo é decidido pela equipe
       isSupported,
     });
@@ -141,9 +144,11 @@ export async function submitAIJob(input: SubmitInput): Promise<string> {
 }
 
 /** Executa um job QUEUED. Idempotente: só quem conseguir mudar QUEUED→RUNNING executa. */
-export async function executeAIJob(jobId: string): Promise<void> {
+export type JobOutcome = { ok: boolean; /** Falha rejeitada antes de processar (429/503): seguro tentar outro modelo, sem cobrança. */ retryable: boolean };
+
+export async function executeAIJob(jobId: string): Promise<JobOutcome> {
   const claimed = await prisma.aIJob.updateMany({ where: { id: jobId, status: 'QUEUED' }, data: { status: 'RUNNING', startedAt: new Date() } });
-  if (claimed.count === 0) return;
+  if (claimed.count === 0) return { ok: true, retryable: false };
   const job = await prisma.aIJob.findUniqueOrThrow({ where: { id: jobId }, include: { provider: true, model: true } });
 
   try {
@@ -187,15 +192,17 @@ export async function executeAIJob(jobId: string): Promise<void> {
         const op = await adapter.submitVideo({ model: job.providerModelId, prompt: job.prompt, ...params });
         // Vídeo é assíncrono: o job continua RUNNING (com o valor reservado) até pollVideoJob concluir.
         await prisma.aIJob.update({ where: { id: job.id }, data: { providerRequestId: op.operationId } });
-        return;
+        return { ok: true, retryable: false };
       }
     }
 
     await settle(job, { status: 'SUCCEEDED', data: out, actual });
+    return { ok: true, retryable: false };
   } catch (e) {
     const message = e instanceof ProviderError || e instanceof UserError ? e.message : 'Falha interna ao processar a geração.';
     if (!(e instanceof ProviderError || e instanceof UserError)) console.error('[ai-job]', job.id, e);
     await settle(job, { status: 'FAILED', data: { errorMessage: message.slice(0, 1000) }, actual: null });
+    return { ok: false, retryable: e instanceof ProviderError && e.retryable };
   }
 }
 
@@ -293,7 +300,20 @@ export async function pollVideoJob(jobId: string): Promise<'RUNNING' | 'SUCCEEDE
 
 /** Submete e executa em sequência (modalidades curtas: texto/imagem/áudio). */
 export async function runAIJob(input: SubmitInput): Promise<string> {
-  const id = await submitAIJob(input);
-  await executeAIJob(id);
-  return id;
+  const excluded = [...(input.excludeModelIds ?? [])];
+  let id = await submitAIJob({ ...input, excludeModelIds: excluded });
+  for (let attempt = 0; ; attempt++) {
+    const out = await executeAIJob(id);
+    // Troca automática: o provedor recusou por limite/instabilidade (429/503, sem cobrança) → tenta o próximo modelo.
+    // Nunca quando o usuário escolheu um modelo específico; no máximo 3 modelos.
+    if (out.ok || !out.retryable || input.requestedModelId || attempt >= 2) return id;
+    const failed = await prisma.aIJob.findUnique({ where: { id }, select: { modelId: true } });
+    if (!failed?.modelId) return id;
+    excluded.push(failed.modelId);
+    try {
+      id = await submitAIJob({ ...input, excludeModelIds: excluded });
+    } catch {
+      return id; // não há outro modelo: devolve o job que falhou (com o motivo)
+    }
+  }
 }

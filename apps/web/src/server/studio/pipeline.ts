@@ -585,12 +585,40 @@ export async function resumeProject(workspaceId: string, id: string) {
   const p = await prisma.videoProject.findFirst({ where: { id, workspaceId }, include: { scenes: true } });
   if (!p) throw new UserError('Projeto não encontrado.');
   if (p.status !== 'FAILED') throw new UserError('Só dá para retomar um projeto que falhou.');
-  // Créditos já devolvidos: retomar de graça seria uma brecha. Um novo vídeo cobra de novo, uma vez.
-  if (await prisma.creditLedger.count({ where: { idemKey: `refund:video:${id}` } })) throw new UserError('Os créditos deste vídeo já foram devolvidos. Crie um novo vídeo para tentar de novo.');
   const failed = p.scenes.filter((s) => s.status === 'FAILED');
-  if (failed.length) await prisma.videoScene.updateMany({ where: { id: { in: failed.map((s) => s.id) } }, data: { status: 'PENDING', error: null } });
   const unplanned = p.scenes.length === 0 || p.scenes.some((s) => !s.prompt);
-  await prisma.videoProject.update({ where: { id }, data: { status: unplanned ? 'QUEUED' : failed.length ? 'GENERATING' : 'RENDERING', error: null, step: 'Retomando…', lockedUntil: null } });
+  await prisma.$transaction(async (tx) => {
+    // Se os créditos já foram devolvidos, retomar cobra de novo (uma única vez); com cobrança ativa não cobra nada.
+    // Se o plano negar (limite semanal, saldo), nada muda e o projeto continua "falhou".
+    await authorizeVideo(tx, { workspaceId, projectId: id, durationSec: p.targetSeconds });
+    if (failed.length) await tx.videoScene.updateMany({ where: { id: { in: failed.map((s) => s.id) } }, data: { status: 'PENDING', error: null } });
+    await tx.videoProject.update({ where: { id }, data: { status: unplanned ? 'QUEUED' : failed.length ? 'GENERATING' : 'RENDERING', error: null, step: 'Retomando…', lockedUntil: null } });
+  });
+}
+
+export const MAX_SCENE_ATTEMPTS = 6;
+
+/** Editor: refaz UMA cena de um vídeo longo (narração, busca de mídia e/ou descrição visual) e remonta o final. Não cobra minutos de vídeo de novo. */
+export async function regenerateScene(workspaceId: string, projectId: string, sceneId: string, edit: { narration?: string; query?: string; visual?: string }) {
+  const p = await prisma.videoProject.findFirst({ where: { id: projectId, workspaceId }, include: { scenes: true } });
+  if (!p) throw new UserError('Projeto não encontrado.');
+  if (p.mode !== 'DOC') throw new UserError('Refazer cena avulsa está disponível para vídeos longos (documentário).');
+  if (p.status !== 'READY' && p.status !== 'FAILED') throw new UserError('Espere o vídeo terminar para refazer uma cena.');
+  const s = p.scenes.find((x) => x.id === sceneId);
+  if (!s) throw new UserError('Cena não encontrada.');
+  if (s.attempts >= MAX_SCENE_ATTEMPTS) throw new UserError('Esta cena já foi refeita muitas vezes. Ajuste o texto ou crie um novo vídeo.');
+  const clean = (v: string | undefined, max: number) => (v ?? '').replace(/[<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, max);
+  const narration = clean(edit.narration, 1200), query = clean(edit.query, 120), visual = clean(edit.visual, 400);
+  const data: Prisma.VideoSceneUpdateInput = { status: 'PENDING', error: null, clipUrl: null, segmentUrl: null, audioJobId: null };
+  if (narration) data.narration = narration;
+  if (query) data.query = query;
+  if (visual) data.prompt = visual;
+  const r = await prisma.videoProject.updateMany({
+    where: { id: projectId, workspaceId, status: { in: ['READY', 'FAILED'] } },
+    data: { status: 'GENERATING', step: `Refazendo a cena ${s.index + 1}…`, error: null, lockedUntil: null },
+  });
+  if (r.count === 0) throw new UserError('Espere o vídeo terminar para refazer uma cena.');
+  await prisma.videoScene.update({ where: { id: sceneId }, data });
 }
 
 /** Cancela: para de criar cenas novas. Cenas já enviadas ao Google continuam e são cobradas por ele. */

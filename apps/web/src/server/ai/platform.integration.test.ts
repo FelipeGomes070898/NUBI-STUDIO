@@ -12,6 +12,7 @@ d('provedores da plataforma x minhas chaves (Postgres real)', () => {
   let server: http.Server;
   let gwUrl = '';
   let calls: Array<{ key: string; model?: string }> = [];
+  let rateLimited = new Set<string>();
   let models = ['txt-cheap', 'whisper-large-v3', 'canopylabs/orpheus-v1-english', 'llama-guard-4-12b'];
 
   let db: typeof import('@social-manager/db');
@@ -46,6 +47,7 @@ d('provedores da plataforma x minhas chaves (Postgres real)', () => {
         calls.push({ key, model: body?.model });
         const json = (o: unknown) => res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(o));
         if (req.url === '/v1/models') return json({ data: models.map((id) => ({ id })) });
+        if (req.url === '/v1/chat/completions' && rateLimited.has(body.model)) return void res.writeHead(429, { 'content-type': 'application/json' }).end('{"error":{"message":"Rate limit reached"}}');
         if (req.url === '/v1/chat/completions') return json({ id: 'r', choices: [{ message: { content: `eco:${key}` } }], usage: { prompt_tokens: 100, completion_tokens: 50 } });
         res.writeHead(404).end('{}');
       });
@@ -59,6 +61,8 @@ d('provedores da plataforma x minhas chaves (Postgres real)', () => {
   });
   beforeEach(async () => {
     calls = [];
+    rateLimited = new Set();
+    process.env.AI_RETRY_DELAY_MS = '1';
     models = ['txt-cheap', 'whisper-large-v3', 'canopylabs/orpheus-v1-english', 'llama-guard-4-12b'];
     await db.prisma.$executeRawUnsafe(`TRUNCATE "User", "Workspace", "AuditLog" CASCADE`);
     const s = await users.createFirstUser('equipe@exemplo.com', PW, PW);
@@ -195,5 +199,67 @@ d('provedores da plataforma x minhas chaves (Postgres real)', () => {
     expect(all.get('whisper-large-v3-turbo')!.modalities).toEqual([]);
     expect(all.get('whisper-large-v3-turbo')!.isActive).toBe(false);
     expect(all.get('llama-guard-4-12b')!.isActive).toBe(false);
+  });
+
+  /** Dois modelos de texto ativos com preço (a é o mais barato). */
+  async function twoModels(ws: string) {
+    models = ['txt-a', 'txt-b'];
+    const { id: pid } = await prov.createProvider({ workspaceId: ws, name: 'GW2', kind: 'UNIFIED', baseUrl: gwUrl, apiKey: 'sk-platform-key-1' });
+    await prov.syncProviderModels(ws, pid);
+    const a = await db.prisma.aIModel.findFirstOrThrow({ where: { providerId: pid, providerModelId: 'txt-a' } });
+    const b = await db.prisma.aIModel.findFirstOrThrow({ where: { providerId: pid, providerModelId: 'txt-b' } });
+    await prov.updateModel(ws, a.id, { isActive: true, pricing: { inputPerMTok: 1, outputPerMTok: 1 } });
+    await prov.updateModel(ws, b.id, { isActive: true, pricing: { inputPerMTok: 2, outputPerMTok: 2 } });
+    return { pid, a, b };
+  }
+
+  it('troca automática: o provedor recusa por limite (429) → tenta o próximo modelo; só o que deu certo é cobrado', async () => {
+    const { a } = await twoModels(staff.ws);
+    await wallet.creditWallet(staff.ws, 5, 'recarga');
+    rateLimited.add('txt-a');
+    const id = await gen(staff.ws);
+    const job = await db.prisma.aIJob.findUniqueOrThrow({ where: { id } });
+    expect(job).toMatchObject({ status: 'SUCCEEDED', providerModelId: 'txt-b' });
+    const all = await db.prisma.aIJob.findMany({ where: { workspaceId: staff.ws }, orderBy: { createdAt: 'asc' } });
+    expect(all.map((j) => [j.providerModelId, j.status])).toEqual([['txt-a', 'FAILED'], ['txt-b', 'SUCCEEDED']]);
+    expect(all[0]!.errorMessage).toMatch(/429/);
+    expect(all[0]!.modelId).toBe(a.id);
+    expect(await db.prisma.usageLedger.count({ where: { workspaceId: staff.ws, type: 'DEBIT' } })).toBe(1); // um débito só
+    const open = await db.prisma.aIJob.count({ where: { workspaceId: staff.ws, status: { in: ['QUEUED', 'RUNNING'] } } });
+    expect(open).toBe(0);
+  });
+
+  it('cliente em modo plataforma também troca de modelo, sem tocar na carteira dele', async () => {
+    const { pid } = await twoModels(staff.ws);
+    await mode.setProviderPlatform(staff, staff.ws, pid, true);
+    rateLimited.add('txt-a');
+    const id = await gen(cust.ws);
+    const job = await db.prisma.aIJob.findUniqueOrThrow({ where: { id } });
+    expect(job).toMatchObject({ status: 'SUCCEEDED', providerModelId: 'txt-b', platformPaid: true, workspaceId: cust.ws });
+    expect(await db.prisma.usageLedger.count({ where: { workspaceId: cust.ws } })).toBe(0);
+  });
+
+  it('modelo escolhido à mão NÃO troca sozinho (falha com o motivo)', async () => {
+    const { a } = await twoModels(staff.ws);
+    await wallet.creditWallet(staff.ws, 5, 'recarga');
+    rateLimited.add('txt-a');
+    const id = await gen(staff.ws, { requestedModelId: a.id });
+    const job = await db.prisma.aIJob.findUniqueOrThrow({ where: { id } });
+    expect(job.status).toBe('FAILED');
+    expect(job.errorMessage).toMatch(/429/);
+    expect(await db.prisma.aIJob.count({ where: { workspaceId: staff.ws } })).toBe(1);
+  });
+
+  it('todos os modelos no limite: devolve a falha com o motivo e não deixa reserva presa', async () => {
+    await twoModels(staff.ws);
+    await wallet.creditWallet(staff.ws, 5, 'recarga');
+    rateLimited.add('txt-a');
+    rateLimited.add('txt-b');
+    const id = await gen(staff.ws);
+    const job = await db.prisma.aIJob.findUniqueOrThrow({ where: { id } });
+    expect(job.status).toBe('FAILED');
+    expect(await db.prisma.aIJob.count({ where: { workspaceId: staff.ws } })).toBe(2);
+    expect(await db.prisma.usageLedger.count({ where: { workspaceId: staff.ws, type: 'DEBIT' } })).toBe(0);
+    expect(await db.prisma.aIJob.count({ where: { workspaceId: staff.ws, reservedAmount: { gt: 0 } } })).toBe(0);
   });
 });

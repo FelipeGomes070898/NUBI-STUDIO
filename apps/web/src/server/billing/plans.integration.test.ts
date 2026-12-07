@@ -88,6 +88,20 @@ d('planos e créditos (Postgres real)', () => {
     expect(await plans.creditBalance(db.prisma, ws)).toBe(150);
   });
 
+  it('estorno e recobrança: cada cobrança é estornada uma vez; a recobrança tem chave nova e conta uma vez na semana', async () => {
+    await charge('r1', 120);
+    expect(await plans.refundVideo(ws, 'r1')).toBe(2);
+    expect((await plans.getQuota(ws)).weeklyUsed).toBe(0);
+    expect((await charge('r1', 120)).charged).toBe(true); // recobrança
+    expect(await db.prisma.creditLedger.findUnique({ where: { idemKey: 'video:r1#2' } })).not.toBeNull();
+    expect((await charge('r1', 120)).charged).toBe(false); // cobrança ativa: não duplica
+    expect((await plans.getQuota(ws)).weeklyUsed).toBe(1);
+    expect(await plans.creditBalance(db.prisma, ws)).toBe(148);
+    expect(await plans.refundVideo(ws, 'r1')).toBe(2); // estorna a #2
+    expect(await plans.refundVideo(ws, 'r1')).toBe(0); // nada mais a estornar
+    expect(await plans.creditBalance(db.prisma, ws)).toBe(150);
+  });
+
   it('não estorna o que o provedor já gerou (job concluído)', async () => {
     await charge('g1', 60);
     const prov = await db.prisma.aIProvider.create({ data: { workspaceId: ws, name: 'p', kind: 'UNIFIED', adapter: 'OPENAI_COMPATIBLE', baseUrl: 'https://x.test', secretCiphertext: 'x', secretHint: '…1234' } });

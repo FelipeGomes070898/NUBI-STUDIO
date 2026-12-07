@@ -87,7 +87,11 @@ export async function authorizeVideo(tx: Prisma.TransactionClient, a: { workspac
   const plan = await effectivePlan(tx, a.workspaceId);
   if (!plan) return { cost: 0, charged: false };
   const cost = videoCredits(a.durationSec);
-  if (await tx.creditLedger.findUnique({ where: { idemKey: `video:${a.projectId}` }, select: { id: true } })) return { cost, charged: false };
+  // Já existe cobrança ativa (não estornada) deste vídeo: nunca cobra duas vezes.
+  if (await activeCharge(tx, a.workspaceId, a.projectId)) return { cost, charged: false };
+  // Recobrança após estorno (ex.: "Tentar de novo" de um vídeo que falhou): chave nova, também idempotente.
+  const attempt = (await tx.creditLedger.count({ where: { workspaceId: a.workspaceId, ref: `video:${a.projectId}` } })) + 1;
+  const chargeKey = attempt === 1 ? `video:${a.projectId}` : `video:${a.projectId}#${attempt}`;
 
   await ensureMonthlyGrant(a.workspaceId, at, tx);
   if (a.durationSec > plan.maxDurationSec)
@@ -97,15 +101,24 @@ export async function authorizeVideo(tx: Prisma.TransactionClient, a: { workspac
     throw new UserError(`Limite de ${plan.maxVideosPerWeek} vídeos por semana atingido (janela de 7 dias). A próxima vaga abre em ${w.nextSlotAt!.toLocaleString('pt-BR')}.`);
   const balance = await creditBalance(tx, a.workspaceId);
   if (balance < cost) throw new UserError(`Créditos insuficientes: este vídeo custa ${cost} (1 por minuto) e o saldo é ${balance}. Aguarde o crédito mensal ou mude de plano.`);
-  await post(tx, { workspaceId: a.workspaceId, delta: -cost, reason: `Vídeo de ${Math.ceil(a.durationSec / 60)} min`, idemKey: `video:${a.projectId}`, ref: `video:${a.projectId}` });
+  await post(tx, { workspaceId: a.workspaceId, delta: -cost, reason: `Vídeo de ${Math.ceil(a.durationSec / 60)} min${attempt > 1 ? ' (nova tentativa)' : ''}`, idemKey: chargeKey, ref: `video:${a.projectId}` });
   return { cost, charged: true };
 }
 
-/** Devolve os créditos de um vídeo (uma única vez). Só estorna se existe a cobrança. */
+/** A cobrança mais recente deste vídeo que ainda NÃO foi estornada (null se nunca cobrou ou já devolveu tudo). */
+export async function activeCharge(db: Db, workspaceId: string, projectId: string) {
+  const charges = await db.creditLedger.findMany({ where: { workspaceId, ref: `video:${projectId}`, delta: { lt: 0 } }, orderBy: { createdAt: 'desc' } });
+  for (const c of charges) {
+    if (!(await db.creditLedger.findUnique({ where: { idemKey: `refund:${c.idemKey}` }, select: { id: true } }))) return c;
+  }
+  return null;
+}
+
+/** Devolve os créditos da cobrança ativa de um vídeo (cada cobrança só pode ser estornada uma vez). */
 export async function refundVideo(workspaceId: string, projectId: string, reason = 'Estorno do vídeo'): Promise<number> {
-  const charge = await prisma.creditLedger.findUnique({ where: { idemKey: `video:${projectId}` } });
-  if (!charge || charge.workspaceId !== workspaceId || charge.delta >= 0) return 0;
-  const ok = await post(prisma, { workspaceId, delta: -charge.delta, reason, idemKey: `refund:video:${projectId}`, ref: `refund:${projectId}` });
+  const charge = await activeCharge(prisma, workspaceId, projectId);
+  if (!charge) return 0;
+  const ok = await post(prisma, { workspaceId, delta: -charge.delta, reason, idemKey: `refund:${charge.idemKey}`, ref: `refund:${projectId}` });
   return ok ? -charge.delta : 0;
 }
 

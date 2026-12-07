@@ -416,6 +416,23 @@ d('estúdio de vídeos (ponta a ponta)', () => {
     expect(failed.status).toBe('FAILED');
     expect(failed.error).toMatch(/não devolveu o formato esperado/);
     expect(await db.prisma.aIJob.count({ where: { requestedBy: `studio:${b.id}`, task: 'VIDEO' } })).toBe(0);
+
+    // créditos: o vídeo "a" já foi cobrado; "b" também. Estornar "b" e retomar cobra de novo UMA vez (chave nova), sem duplicar.
+    const plans = await import('../billing/plans');
+    const bal = async () => (await db.prisma.creditLedger.aggregate({ where: { workspaceId: ws }, _sum: { delta: true } }))._sum.delta ?? 0;
+    const before = await bal();
+    expect(await plans.refundVideo(ws, b.id)).toBeGreaterThan(0);
+    expect(await bal()).toBeGreaterThan(before);
+    planReply = (n) => JSON.stringify({ scenes: Array.from({ length: n }, () => ({ visual: 'the boy runs through the park' })) });
+    await studio.resumeProject(ws, b.id);
+    expect(await bal()).toBe(before); // recobrado
+    expect(await db.prisma.creditLedger.count({ where: { workspaceId: ws, ref: `video:${b.id}` } })).toBe(2);
+    expect(await db.prisma.creditLedger.findUnique({ where: { idemKey: `video:${b.id}#2` } })).not.toBeNull();
+    expect((await run(b.id)).status).toBe('READY');
+    // retomar de novo um vídeo com cobrança ativa não cobra nada
+    await db.prisma.videoProject.update({ where: { id: b.id }, data: { status: 'FAILED' } });
+    await studio.resumeProject(ws, b.id);
+    expect(await bal()).toBe(before);
   });
 
   it('uma cena bloqueada pelo filtro do Google: projeto falha dizendo qual; "tentar de novo" refaz só essa cena e conclui; sem cobrança da falha', async () => {

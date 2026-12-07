@@ -56,6 +56,8 @@ export interface PlanInput {
   preference: RoutablePreference | null;
   /** Modelo escolhido explicitamente pelo usuário nesta geração (sempre manual, sem fallback). */
   requestedModelId?: string | null;
+  /** Modelos que acabaram de falhar nesta geração: ficam de fora (troca automática para o próximo). */
+  excludeModelIds?: string[];
   /** O adapter do provedor sabe executar essa modalidade? */
   isSupported: (adapter: AIAdapterType, modality: AIModality) => boolean;
 }
@@ -69,7 +71,9 @@ export interface PlanInput {
  * Função pura: não acessa banco nem rede.
  */
 export function planRoute(input: PlanInput): RoutePlan {
-  const { task, request, providers, models, preference, requestedModelId, isSupported } = input;
+  const { task, request, providers, preference, requestedModelId, isSupported } = input;
+  const excluded = new Set(input.excludeModelIds ?? []);
+  const models = excluded.size ? input.models.filter((m) => !excluded.has(m.id)) : input.models;
   const modality = TASK_MODALITY[task];
   const providerById = new Map(providers.map((p) => [p.id, p]));
   const modelById = new Map(models.map((m) => [m.id, m]));

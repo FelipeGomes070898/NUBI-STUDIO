@@ -8,7 +8,7 @@ import { isOwnBlobUrl } from '@/server/blobUrl';
 import { getProject, readCast } from '@/server/studio/pipeline';
 import { getWorkspace } from '@/server/workspace';
 import { STATUS } from '../status';
-import { cancelAction, regenerateThumbAction, resumeAction, updateCopyAction } from '../actions';
+import { cancelAction, regenerateSceneAction, regenerateThumbAction, resumeAction, updateCopyAction } from '../actions';
 import { ProgressDriver } from './ProgressDriver';
 
 export const dynamic = 'force-dynamic';
@@ -139,7 +139,17 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
                   <td>{s.seconds}s</td>
                   <td><span className={`badge ${t}`}>{l}</span>{s.error && <div style={{ fontSize: 12, marginTop: 4, color: 'var(--err)' }}>{s.error}</div>}</td>
                   <td style={{ fontSize: 12 }}>{s.castNames.length ? s.castNames.join(', ') : <span className="dim">—</span>}</td>
-                  <td>{p.mode === 'DOC' ? <><div style={{ fontSize: 13 }}>{s.narration}</div><div className="dim" style={{ fontSize: 11, marginTop: 3 }}>{s.status === 'DONE' ? `fonte: ${SOURCE[s.kind] ?? s.kind}${s.credit ? ` · ${s.credit}` : ''}` : `busca: ${s.query ?? ''} (${s.mediaKind === 'video' ? 'vídeo' : 'foto'})`}</div></> : s.prompt ? <details><summary>ver prompt</summary><pre className="out">{s.prompt}</pre></details> : <span className="dim">aguardando o roteiro</span>}</td>
+                  <td>{p.mode === 'DOC' ? <><div style={{ fontSize: 13 }}>{s.narration}</div><div className="dim" style={{ fontSize: 11, marginTop: 3 }}>{s.status === 'DONE' ? `fonte: ${SOURCE[s.kind] ?? s.kind}${s.credit ? ` · ${s.credit}` : ''}` : `busca: ${s.query ?? ''} (${s.mediaKind === 'video' ? 'vídeo' : 'foto'})`}</div>{p.mode === 'DOC' && (p.status === 'READY' || p.status === 'FAILED') && (
+                    <details style={{ marginTop: 6 }}><summary>refazer esta cena</summary>
+                      <form action={regenerateSceneAction} className="stack" style={{ marginTop: 6 }}>
+                        <input type="hidden" name="entityId" value={p.id} /><input type="hidden" name="sceneId" value={s.id} />
+                        <label>Narração<textarea name="narration" defaultValue={s.narration ?? ''} maxLength={1200} style={{ minHeight: 60 }} /></label>
+                        <label>Busca da mídia (inglês)<input name="query" defaultValue={s.query ?? ''} maxLength={120} /></label>
+                        <label>Descrição da imagem (se for de IA)<input name="visual" defaultValue={s.prompt} maxLength={400} /></label>
+                        <div><ConfirmButton className="secondary small" message="Refazer esta cena e montar o vídeo final de novo? Pode cobrar imagem/narração de IA.">Refazer cena</ConfirmButton></div>
+                      </form>
+                    </details>
+                  )}</> : s.prompt ? <details><summary>ver prompt</summary><pre className="out">{s.prompt}</pre></details> : <span className="dim">aguardando o roteiro</span>}</td>
                 </tr>
               );
             })}

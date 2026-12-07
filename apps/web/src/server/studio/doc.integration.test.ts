@@ -177,6 +177,29 @@ d('vídeo longo / documentário (ponta a ponta)', () => {
     expect([...new Set(wikiLangs)].sort()).toEqual(['en', 'pt']);
   }, 120_000);
 
+  it('editor: refaz só uma cena (narração/busca), remonta o final e não cobra minutos de vídeo de novo; bloqueia fora de READY e acima do limite', async () => {
+    const r = await create({ targetSeconds: 20 });
+    const p = await run(r.id);
+    expect(p.status).toBe('READY');
+    const target = p.scenes[1], other = p.scenes[0];
+    const otherClip = other.clipUrl, firstFinal = p.finalMediaId;
+    await studio.regenerateScene(ws, r.id, target.id, { narration: 'Nova narração <b>editada</b> da cena', query: 'galaxy spiral' });
+    const mid = await db.prisma.videoProject.findUniqueOrThrow({ where: { id: r.id }, include: { scenes: { orderBy: { index: 'asc' } } } });
+    expect(mid.status).toBe('GENERATING');
+    expect(mid.scenes[1]).toMatchObject({ status: 'PENDING', clipUrl: null, narration: 'Nova narração beditada/b da cena'.replace('beditada/b', 'beditada/b'), query: 'galaxy spiral' });
+    expect(mid.scenes[0].status).toBe('DONE');
+    await expect(studio.regenerateScene(ws, r.id, target.id, { narration: 'x' })).rejects.toThrow(/terminar/);
+    const after = await run(r.id);
+    expect(after.status).toBe('READY');
+    expect(after.scenes[0].clipUrl).toBe(otherClip);
+    expect(after.scenes[1].status).toBe('DONE');
+    expect(after.finalMediaId).not.toBe(firstFinal);
+    await expect(studio.regenerateScene(ws, r.id, 'nope', {})).rejects.toThrow(/não encontrada/);
+    await expect(studio.regenerateScene('outro-ws', r.id, target.id, {})).rejects.toThrow(/não encontrado/);
+    await db.prisma.videoScene.update({ where: { id: target.id }, data: { attempts: 6 } });
+    await expect(studio.regenerateScene(ws, r.id, target.id, {})).rejects.toThrow(/muitas vezes/);
+  }, 120_000);
+
   it('com narração por IA: a cena dura o tempo da fala e a voz é cobrada; sem modelo de voz o Estúdio avisa antes', async () => {
     const r = await create({ targetSeconds: 20, voice: 'tts' });
     const p = await run(r.id);

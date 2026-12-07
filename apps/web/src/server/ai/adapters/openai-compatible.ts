@@ -41,7 +41,7 @@ export class OpenAICompatibleAdapter implements AIProviderAdapter {
     this.f = o.fetch ?? fetch;
     this.timeoutMs = o.timeoutMs ?? 120_000;
     this.retries = o.retries ?? 3;
-    this.retryDelayMs = o.retryDelayMs ?? 1000;
+    this.retryDelayMs = o.retryDelayMs ?? (Number(process.env.AI_RETRY_DELAY_MS) >= 0 && process.env.AI_RETRY_DELAY_MS ? Number(process.env.AI_RETRY_DELAY_MS) : 1000);
   }
 
   async healthCheck() {

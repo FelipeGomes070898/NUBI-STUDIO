@@ -5,7 +5,7 @@ import { run } from '@/lib/action';
 import { requireSession } from '@/lib/auth';
 import { optStr, str } from '@/lib/form';
 import { UserError, userMessage } from '@/server/errors';
-import { advanceProject, cancelProject, createVideoProject, regenerateThumbnail, resumeProject, updateProjectCopy } from '@/server/studio/pipeline';
+import { advanceProject, cancelProject, createVideoProject, regenerateScene, regenerateThumbnail, resumeProject, updateProjectCopy } from '@/server/studio/pipeline';
 import { DEFAULT_POST_TIME } from '@/server/publishing/auto';
 import { DEFAULT_TIMEZONE, isValidClock, isValidTimeZone, zonedToUtc } from '@/server/publishing/time';
 import { getWorkspace } from '@/server/workspace';
@@ -103,5 +103,14 @@ export async function regenerateThumbAction(fd: FormData) {
   await run(`/studio/${id}`, async (ws) => {
     await regenerateThumbnail(ws, id);
     return 'Nova thumbnail gerada.';
+  });
+}
+
+export async function regenerateSceneAction(fd: FormData) {
+  const id = str(fd, 'entityId');
+  await run(`/studio/${id}`, async (ws) => {
+    await regenerateScene(ws, id, str(fd, 'sceneId'), { narration: str(fd, 'narration'), query: str(fd, 'query'), visual: str(fd, 'visual') });
+    after(() => advanceProject(id, { deadlineMs: 200_000 }).catch((e) => console.error('[studio-scene]', e)));
+    return 'Refazendo a cena. O vídeo final será montado de novo.';
   });
 }
