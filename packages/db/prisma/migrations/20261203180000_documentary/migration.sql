@@ -1,0 +1,18 @@
+-- AlterTable
+ALTER TABLE "AccountGroup" ADD COLUMN "videoPreset" JSONB;
+ALTER TABLE "SocialAccount" ADD COLUMN "videoPreset" JSONB;
+ALTER TABLE "VideoProject" ADD COLUMN "mode" TEXT NOT NULL DEFAULT 'AI',
+ADD COLUMN "sourceMode" TEXT NOT NULL DEFAULT 'MIXED',
+ADD COLUMN "style" TEXT NOT NULL DEFAULT 'documentary',
+ADD COLUMN "voice" TEXT,
+ADD COLUMN "research" JSONB,
+ADD COLUMN "credits" TEXT[] DEFAULT ARRAY[]::TEXT[];
+ALTER TABLE "VideoScene" ADD COLUMN "kind" TEXT NOT NULL DEFAULT 'AI',
+ADD COLUMN "chapter" INTEGER NOT NULL DEFAULT 0,
+ADD COLUMN "narration" TEXT,
+ADD COLUMN "overlay" TEXT,
+ADD COLUMN "query" TEXT,
+ADD COLUMN "mediaKind" TEXT,
+ADD COLUMN "credit" TEXT,
+ADD COLUMN "audioJobId" TEXT,
+ADD COLUMN "segmentUrl" TEXT;

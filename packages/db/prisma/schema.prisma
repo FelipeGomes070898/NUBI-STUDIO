@@ -1,0 +1,654 @@
+// Social Manager 2.0 — schema.
+// Convenções de dinheiro: tudo em USD, Decimal(14,6) para não perder centavos de fração em gerações baratas.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ───────────────────────── Enums ─────────────────────────
+
+enum SocialPlatform {
+  FACEBOOK
+  TIKTOK
+  YOUTUBE
+  INSTAGRAM
+}
+
+enum VideoFormat {
+  VERTICAL_9_16
+  HORIZONTAL_16_9
+  SQUARE_1_1
+  FLEXIBLE
+}
+
+/// PENDING_AUTH = cadastrada manualmente, ainda sem OAuth (não consegue publicar).
+enum ConnectionStatus {
+  PENDING_AUTH
+  CONNECTED
+  EXPIRED
+  REVOKED
+}
+
+enum PostStatus {
+  DRAFT
+  READY_FOR_APPROVAL
+  APPROVED
+  SCHEDULED
+  QUEUED
+  PUBLISHING
+  PUBLISHED
+  RETRY_SCHEDULED
+  FAILED
+  CANCELLED
+}
+
+enum AIProviderKind {
+  UNIFIED
+  DIRECT
+}
+
+/// Protocolo falado pelo provedor. Novos adapters entram aqui.
+enum AIAdapterType {
+  OPENAI_COMPATIBLE
+  /// API do Google (Gemini/Veo): texto e vídeo assíncrono.
+  GOOGLE_GEMINI
+  /// API da Anthropic (Claude): texto.
+  ANTHROPIC
+}
+
+enum VideoProjectStatus {
+  QUEUED
+  PLANNING
+  GENERATING
+  RENDERING
+  READY
+  FAILED
+  CANCELLED
+}
+
+enum SceneStatus {
+  PENDING
+  SUBMITTED
+  DONE
+  FAILED
+}
+
+enum AIModality {
+  TEXT
+  IMAGE
+  VIDEO
+  AUDIO
+}
+
+/// Tarefas do estúdio. Cada uma exige uma modalidade de saída.
+enum AITask {
+  SCRIPT
+  SCRIPT_REVISION
+  CAPTION
+  IMAGE
+  VIDEO
+  NARRATION
+}
+
+/// POST = vídeo no feed/canal (Reels no Instagram); STORY = story do Facebook/Instagram.
+enum PublicationKind {
+  POST
+  STORY
+}
+
+enum SelectionMode {
+  AUTO
+  MANUAL
+}
+
+enum AIJobStatus {
+  QUEUED
+  RUNNING
+  SUCCEEDED
+  FAILED
+  CANCELLED
+}
+
+/// Origem do custo confirmado de um job.
+enum CostSource {
+  REPORTED // o provedor informou o custo na resposta
+  COMPUTED // calculado a partir do uso real × preço cadastrado do modelo
+}
+
+enum LedgerType {
+  CREDIT // aumenta o saldo (amount > 0)
+  DEBIT // diminui o saldo (amount > 0)
+  ADJUSTMENT // correção manual, amount com sinal
+}
+
+// ───────────────────────── Núcleo ─────────────────────────
+
+model Workspace {
+  id        String   @id @default(cuid())
+  name      String
+  createdAt DateTime @default(now())
+
+  members       Member[]
+  clients       Client[]
+  groups        AccountGroup[]
+  accounts      SocialAccount[]
+  providers     AIProvider[]
+  taskPrefs     AITaskPreference[]
+  jobs          AIJob[]
+  wallet        Wallet?
+  ledger        UsageLedger[]
+  media         MediaAsset[]
+  publications  Publication[]
+  characters    Character[]
+  videoProjects VideoProject[]
+}
+
+model Member {
+  id          String    @id @default(cuid())
+  workspaceId String
+  email       String
+  role        String    @default("OWNER")
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, email])
+}
+
+model Client {
+  id            String    @id @default(cuid())
+  workspaceId   String
+  name          String
+  notes         String?
+  isActive      Boolean   @default(true)
+  /// Limite mensal de consumo de IA (USD). null = sem limite próprio.
+  monthlyBudget Decimal?  @db.Decimal(14, 6)
+  createdAt     DateTime  @default(now())
+  workspace     Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  projects     Project[]
+  groups       AccountGroup[]
+  accounts     SocialAccount[]
+  media        MediaAsset[]
+  publications Publication[]
+  jobs         AIJob[]
+  ledger       UsageLedger[]
+
+  @@unique([workspaceId, name])
+  @@index([workspaceId])
+}
+
+model Project {
+  id           String        @id @default(cuid())
+  clientId     String
+  name         String
+  client       Client        @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  publications Publication[]
+
+  @@index([clientId])
+}
+
+// ───────────────────────── Contas e grupos ─────────────────────────
+
+/// Grupo de publicação. Independente de cliente: o vínculo com cliente é opcional
+/// e uma conta pode estar em vários grupos.
+model AccountGroup {
+  id            String      @id @default(cuid())
+  workspaceId   String
+  clientId      String?
+  /// Personagem fixo: aparece em todos os vídeos criados para este grupo.
+  characterId   String?
+  name          String
+  description   String?
+  defaultFormat VideoFormat @default(FLEXIBLE)
+  /// Perfil de vídeo salvo: { aspect, seconds, mode, sourceMode, style, voice } (ver server/studio/preset.ts).
+  videoPreset   Json?
+  isActive      Boolean     @default(true)
+  createdAt     DateTime    @default(now())
+
+  workspace   Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  client      Client?           @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  character   Character?        @relation(fields: [characterId], references: [id], onDelete: SetNull)
+  memberships GroupMembership[]
+  projects    VideoProject[]
+
+  @@unique([workspaceId, name])
+  @@index([workspaceId])
+}
+
+model SocialAccount {
+  id                     String           @id @default(cuid())
+  workspaceId            String
+  clientId               String?
+  platform               SocialPlatform
+  /// id da conta na plataforma; só é conhecido depois do OAuth.
+  platformAccountId      String?
+  displayName            String
+  handle                 String?
+  connectionStatus       ConnectionStatus @default(PENDING_AUTH)
+  tokenCiphertext        String?
+  refreshTokenCiphertext String?
+  tokenExpiresAt         DateTime?
+  scopes                 String[]
+  /// Perfil de vídeo salvo deste perfil/canal (mesmo formato do grupo).
+  videoPreset            Json?
+  /// Personagem fixo deste perfil/canal (vale para os vídeos criados para ele; o do grupo é o segundo critério).
+  characterId            String?
+  isActive               Boolean          @default(true)
+  createdAt              DateTime         @default(now())
+
+  workspace   Workspace           @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  client      Client?             @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  character   Character?          @relation(fields: [characterId], references: [id], onDelete: SetNull)
+  videos      VideoProject[]
+  memberships GroupMembership[]
+  targets     PublicationTarget[]
+  goals       WeeklyGoal[]
+
+  @@unique([workspaceId, platform, platformAccountId])
+  @@unique([workspaceId, platform, displayName])
+  @@index([workspaceId, platform])
+}
+
+model GroupMembership {
+  id              String   @id @default(cuid())
+  groupId         String
+  socialAccountId String
+  addedAt         DateTime @default(now())
+
+  group   AccountGroup  @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  account SocialAccount @relation(fields: [socialAccountId], references: [id], onDelete: Cascade)
+
+  @@unique([groupId, socialAccountId])
+  @@index([socialAccountId])
+}
+
+// ───────────────────────── Mídia e publicação ─────────────────────────
+
+model MediaAsset {
+  id          String      @id @default(cuid())
+  workspaceId String
+  clientId    String?
+  name        String
+  storageKey  String
+  /// URL pública (não listada) do arquivo no armazenamento. Usada pelo Facebook para buscar o vídeo.
+  url         String?
+  mimeType    String
+  sizeBytes   BigInt
+  durationSec Float?
+  width       Int?
+  height      Int?
+  format      VideoFormat @default(FLEXIBLE)
+  createdAt   DateTime    @default(now())
+
+  workspace    Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  client       Client?       @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  publications Publication[]
+
+  @@index([workspaceId, createdAt])
+}
+
+model Publication {
+  id             String          @id @default(cuid())
+  workspaceId    String
+  clientId       String?
+  projectId      String?
+  mediaAssetId   String?
+  title          String?
+  body           String?
+  /// Grupos escolhidos no formulário (só referência: os destinos reais são os PublicationTarget).
+  groupIds       String[]        @default([])
+  /// PUBLIC | PRIVATE
+  visibility     String          @default("PUBLIC")
+  kind           PublicationKind @default(POST)
+  /// Tags (YouTube) e capa/thumbnail (YouTube e Instagram), vindas do Estúdio de vídeos.
+  tags           String[]        @default([])
+  thumbnailUrl   String?
+  scheduledAt    DateTime?
+  /// Agendada sozinha quando o vídeo do Estúdio ficou pronto.
+  autoScheduled  Boolean         @default(false)
+  /// Vídeo do Estúdio que originou a publicação.
+  videoProjectId String?
+  status         PostStatus      @default(DRAFT)
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+
+  workspace Workspace           @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  client    Client?             @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  project   Project?            @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  media     MediaAsset?         @relation(fields: [mediaAssetId], references: [id], onDelete: SetNull)
+  targets   PublicationTarget[]
+
+  @@index([workspaceId, scheduledAt, status])
+  @@index([videoProjectId])
+}
+
+model PublicationTarget {
+  id              String          @id @default(cuid())
+  publicationId   String
+  socialAccountId String
+  platformTitle   String?
+  platformBody    String?
+  status          PostStatus      @default(SCHEDULED)
+  platformPostId  String?
+  /// Cópia do tipo da publicação (a regra de intervalo vale por conta e por tipo: story não bloqueia post).
+  kind            PublicationKind @default(POST)
+  /// Link da publicação na plataforma, quando conhecido.
+  externalUrl     String?
+  /// Horário em que este destino deve sair (cópia do agendamento; base da regra de intervalo mínimo).
+  scheduledAt     DateTime?
+  /// Quando um worker pegou o destino para publicar (detecta execução interrompida).
+  claimedAt       DateTime?
+  publishedAt     DateTime?
+  lastError       String?
+  /// Aviso não fatal da plataforma (ex.: visibilidade reduzida, enviado como rascunho).
+  note            String?
+  attempts        Int             @default(0)
+
+  publication Publication   @relation(fields: [publicationId], references: [id], onDelete: Cascade)
+  account     SocialAccount @relation(fields: [socialAccountId], references: [id], onDelete: Cascade)
+
+  @@unique([publicationId, socialAccountId])
+  @@index([status, scheduledAt])
+  @@index([socialAccountId, kind, scheduledAt])
+}
+
+// ───────────────────────── AI Gateway ─────────────────────────
+
+model AIProvider {
+  id               String         @id @default(cuid())
+  workspaceId      String
+  name             String
+  kind             AIProviderKind @default(UNIFIED)
+  adapter          AIAdapterType  @default(OPENAI_COMPATIBLE)
+  baseUrl          String
+  /// AES-256-GCM (ver server/crypto.ts). Nunca é devolvido ao browser.
+  secretCiphertext String
+  /// Últimos 4 caracteres da chave, só para o usuário reconhecê-la na tela.
+  secretHint       String
+  isActive         Boolean        @default(true)
+  /// Provedor principal: o roteamento automático prefere os modelos dele.
+  isPrimary        Boolean        @default(false)
+  lastTestedAt     DateTime?
+  lastTestOk       Boolean?
+  lastTestError    String?
+  lastSyncedAt     DateTime?
+  createdAt        DateTime       @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  models    AIModel[]
+  jobs      AIJob[]
+
+  @@unique([workspaceId, name])
+  @@index([workspaceId, isActive])
+}
+
+model AIModel {
+  id              String       @id @default(cuid())
+  providerId      String
+  providerModelId String
+  displayName     String
+  modalities      AIModality[]
+  /// { inputPerMTok?, outputPerMTok?, perImage?, perSecond?, perMChar?, perRequest? } em USD.
+  pricing         Json?
+  /// "PROVIDER" (veio do catálogo) | "MANUAL" (informado pelo usuário)
+  pricingSource   String?
+  isActive        Boolean      @default(true)
+  supportsAsync   Boolean      @default(false)
+  createdAt       DateTime     @default(now())
+
+  provider AIProvider         @relation(fields: [providerId], references: [id], onDelete: Cascade)
+  jobs     AIJob[]
+  prefs    AITaskPreference[]
+
+  @@unique([providerId, providerModelId])
+}
+
+/// Escolha de modelo por tarefa: AUTO (política decide) ou MANUAL (modelo fixo).
+model AITaskPreference {
+  id               String        @id @default(cuid())
+  workspaceId      String
+  task             AITask
+  mode             SelectionMode @default(AUTO)
+  modelId          String?
+  /// Modelos aprovados pelo workspace como alternativa (ordem = prioridade).
+  fallbackModelIds String[]
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  model     AIModel?  @relation(fields: [modelId], references: [id], onDelete: SetNull)
+
+  @@unique([workspaceId, task])
+}
+
+model AIJob {
+  id                String        @id @default(cuid())
+  workspaceId       String
+  clientId          String?
+  providerId        String
+  modelId           String?
+  /// Snapshot do id do modelo no provedor (o AIModel pode ser removido depois).
+  providerModelId   String
+  requestedBy       String?
+  task              AITask
+  modality          AIModality
+  selectionMode     SelectionMode
+  routeReason       String?
+  prompt            String        @db.Text
+  params            Json?
+  status            AIJobStatus   @default(QUEUED)
+  providerRequestId String?
+  estimatedCost     Decimal?      @db.Decimal(14, 6)
+  /// Valor retido na carteira enquanto o job está QUEUED/RUNNING; zerado ao concluir.
+  reservedAmount    Decimal       @default(0) @db.Decimal(14, 6)
+  actualCost        Decimal?      @db.Decimal(14, 6)
+  costSource        CostSource?
+  currency          String        @default("USD")
+  outputText        String?       @db.Text
+  outputUrl         String?
+  outputStorageKey  String?
+  outputMimeType    String?
+  errorMessage      String?
+  createdAt         DateTime      @default(now())
+  startedAt         DateTime?
+  completedAt       DateTime?
+
+  workspace Workspace  @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  client    Client?    @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  provider  AIProvider @relation(fields: [providerId], references: [id])
+  model     AIModel?   @relation(fields: [modelId], references: [id], onDelete: SetNull)
+
+  @@index([workspaceId, status, createdAt])
+  @@index([clientId, createdAt])
+}
+
+// ───────────────────────── Financeiro ─────────────────────────
+
+/// Carteira central do workspace. É um controle interno: o saldo real fica no provedor.
+model Wallet {
+  id                  String   @id @default(cuid())
+  workspaceId         String   @unique
+  currency            String   @default("USD")
+  balance             Decimal  @default(0) @db.Decimal(14, 6)
+  /// Limite global de consumo no mês corrente (UTC). null = sem limite.
+  monthlyLimit        Decimal? @db.Decimal(14, 6)
+  /// Se false, modelos sem preço cadastrado são bloqueados (custo não controlável).
+  allowUnpricedModels Boolean  @default(false)
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+}
+
+model UsageLedger {
+  id           String     @id @default(cuid())
+  workspaceId  String
+  clientId     String?
+  aiJobId      String?
+  type         LedgerType
+  amount       Decimal    @db.Decimal(14, 6)
+  balanceAfter Decimal    @db.Decimal(14, 6)
+  currency     String     @default("USD")
+  description  String
+  createdAt    DateTime   @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  client    Client?   @relation(fields: [clientId], references: [id], onDelete: SetNull)
+
+  @@index([workspaceId, createdAt])
+  @@index([clientId, createdAt])
+  @@index([aiJobId])
+}
+
+/// Meta semanal de publicações por conta e tipo (semana de domingo a domingo, como o Plano do Facebook).
+/// Sem registro, valem os padrões do sistema (1 por semana).
+model WeeklyGoal {
+  id              String          @id @default(cuid())
+  workspaceId     String
+  socialAccountId String
+  kind            PublicationKind
+  target          Int
+
+  account SocialAccount @relation(fields: [socialAccountId], references: [id], onDelete: Cascade)
+
+  @@unique([socialAccountId, kind])
+  @@index([workspaceId])
+}
+
+// ───────────────────────── Estúdio de vídeos ─────────────────────────
+
+/// Personagem fixo de uma marca/grupo: descrição + imagens de referência (URLs públicas não listadas).
+model Character {
+  id            String   @id @default(cuid())
+  workspaceId   String
+  name          String
+  /// Aparência, roupa, estilo, personalidade: entra em TODOS os prompts de cena e de thumbnail.
+  description   String   @db.Text
+  referenceUrls String[]
+  /// Idade (texto livre: "8 anos", "adulta, 35"); entra no prompt do personagem.
+  age           String?
+  /// Elenco do canal: perfil/canal ou grupo para o qual o personagem foi criado (o roteirista olha o elenco dele primeiro).
+  homeAccountId String?
+  homeGroupId   String?
+  createdAt     DateTime @default(now())
+
+  workspace Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  groups    AccountGroup[]
+  accounts  SocialAccount[]
+  projects  VideoProject[]
+
+  @@unique([workspaceId, name])
+}
+
+model VideoProject {
+  id             String             @id @default(cuid())
+  workspaceId    String
+  groupId        String?
+  /// Perfil/canal para o qual o vídeo foi criado (define o personagem; pré-seleciona o destino ao publicar).
+  accountId      String?
+  characterId    String?
+  prompt         String             @db.Text
+  targetSeconds  Int
+  /// "9:16" ou "16:9"
+  aspect         String
+  status         VideoProjectStatus @default(QUEUED)
+  /// Texto curto do passo atual, para a tela.
+  step           String?
+  error          String?
+  titles         String[]           @default([])
+  selectedTitle  String?
+  description    String?            @db.Text
+  tags           String[]           @default([])
+  hashtags       String[]           @default([])
+  thumbUrl       String?
+  thumbJobId     String?
+  thumbError     String?
+  finalUrl       String?
+  finalMediaId   String?
+  estimatedCost  Decimal?           @db.Decimal(14, 6)
+  /// "AI" = só cenas de IA (Veo); "DOC" = documentário: pesquisa, narração, mídia real + IA, edição.
+  mode           String             @default("AI")
+  /// DOC: de onde vêm as imagens/vídeos: "AI" | "STOCK" (internet) | "MIXED".
+  sourceMode     String             @default("MIXED")
+  /// DOC: estilo de edição (ver server/studio/styles.ts).
+  style          String             @default("documentary")
+  /// DOC: voz da narração ("none" = sem narração).
+  voice          String?
+  /// DOC: tema pesquisado: capítulos e fontes { outline, sources[] }.
+  research       Json?
+  /// Créditos das mídias de terceiros usadas (vão na descrição).
+  credits        String[]           @default([])
+  /// A IA lê o roteiro, reaproveita personagens da biblioteca pelo nome e cria os novos.
+  autoCast       Boolean            @default(true)
+  /// Elenco do vídeo: [{ id, name, isNew, portrait: 'pending' | 'done' | 'none' }]. null = ainda não analisado.
+  cast           Json?
+  /// Postagem automática quando o vídeo fica pronto: NONE (não agenda) | NEXT_DAY (dia seguinte, no horário padrão) | AT (data e hora escolhidas).
+  publishMode    String             @default("NONE")
+  /// NEXT_DAY: horário do dia seguinte, "HH:MM" no fuso do usuário.
+  publishTime    String             @default("08:30")
+  /// AT: instante escolhido (UTC).
+  publishAt      DateTime?
+  /// Fuso do usuário quando o vídeo foi pedido (para calcular "amanhã às 8h30").
+  timezone       String?
+  /// Publicações criadas automaticamente a partir deste vídeo.
+  publicationIds String[]           @default([])
+  /// O que o agendamento automático fez (ou por que não conseguiu), para a tela.
+  publishNote    String?
+  /// Trava de execução: quem avança o projeto (cron ou navegador) reserva por alguns minutos.
+  lockedUntil    DateTime?
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+
+  workspace Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  group     AccountGroup?  @relation(fields: [groupId], references: [id], onDelete: SetNull)
+  account   SocialAccount? @relation(fields: [accountId], references: [id], onDelete: SetNull)
+  character Character?     @relation(fields: [characterId], references: [id], onDelete: SetNull)
+  scenes    VideoScene[]
+
+  @@index([workspaceId, createdAt])
+  @@index([status])
+}
+
+model VideoScene {
+  id         String      @id @default(cuid())
+  projectId  String
+  index      Int
+  prompt     String      @db.Text
+  seconds    Int
+  status     SceneStatus @default(PENDING)
+  aiJobId    String?
+  clipUrl    String?
+  error      String?
+  attempts   Int         @default(0)
+  /// DOC: "AI" (Veo) ou "STOCK" (vídeo/imagem real da internet).
+  kind       String      @default("AI")
+  /// DOC: capítulo a que a cena pertence.
+  chapter    Int         @default(0)
+  narration  String?     @db.Text
+  /// DOC: texto que aparece na tela.
+  overlay    String?
+  /// DOC: termos de busca (inglês) para mídia real; "video" ou "image".
+  query      String?
+  mediaKind  String?
+  credit     String?
+  /// DOC: job de narração (áudio) e segmento já editado da cena.
+  audioJobId String?
+  segmentUrl String?
+  /// Personagens que aparecem nesta cena (nomes do elenco) e a imagem de referência usada (só quando é um personagem só).
+  castNames  String[]    @default([])
+  refUrl     String?
+
+  project VideoProject @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, index])
+}
+
+/// Pessoas que entram no painel (e-mail + senha). A senha é guardada só como hash (scrypt, ver server/passwords.ts).
+model User {
+  id           String    @id @default(cuid())
+  /// Sempre em minúsculas.
+  email        String    @unique
+  passwordHash String
+  createdAt    DateTime  @default(now())
+  lastLoginAt  DateTime?
+}

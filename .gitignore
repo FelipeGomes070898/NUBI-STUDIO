@@ -1,6 +1,10 @@
 node_modules
 .next
-data/
 .env
-.env.local
+.env.*
+!.env.example
+.data
 *.tsbuildinfo
+coverage
+next-env.d.ts
+.ffmpeg
