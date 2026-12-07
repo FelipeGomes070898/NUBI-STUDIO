@@ -1,7 +1,8 @@
 import Link from 'next/link';
 import { Flash, type Search } from '@/components/Flash';
 import { LANGUAGES } from '@/server/ai/language';
-import { getNicheReport, listNicheReports } from '@/server/studio/niche';
+import { UserError } from '@/server/errors';
+import { findFastChannels, getNicheReport, listNicheReports, type FastChannel } from '@/server/studio/niche';
 import { getWorkspace } from '@/server/workspace';
 import { researchAction } from './actions';
 
@@ -14,6 +15,15 @@ export default async function NichePage({ searchParams }: { searchParams: Search
   const q = await searchParams;
   const ws = await getWorkspace();
   const [report, past] = await Promise.all([q.report ? getNicheReport(ws.id, q.report) : null, listNicheReports(ws.id)]);
+  const key = process.env.YOUTUBE_API_KEY ?? '';
+  let fast: FastChannel[] | null = null;
+  let fastError = '';
+  if (q.fast && key) {
+    const lang = q.lang && LANGUAGES.some((l) => l.code === q.lang) ? q.lang : 'pt-BR';
+    const region = ({ 'pt-BR': 'BR', en: 'US', es: 'ES' } as Record<string, string>)[lang];
+    try { fast = await findFastChannels(q.fast.slice(0, 120), { key, maxAgeDays: Number(q.days) || 60, lang: lang.split('-')[0], region }); } catch (e) { fastError = e instanceof UserError ? e.message : 'Falha ao consultar o YouTube.'; }
+  }
+  const VERDICT = { bateu: ['provavelmente bateu', 'ok'], 'provável': ['pode ter batido', 'warn'], 'inscritos-ok': ['1.000 inscritos, horas incertas', 'warn'], abaixo: ['ainda não bateu', 'off'] } as const;
   return (
     <>
       <div className="pageHead"><div><h1>Pesquisa de nicho</h1>
@@ -28,6 +38,30 @@ export default async function NichePage({ searchParams }: { searchParams: Search
         <label>Objetivo (opcional)<input name="goal" maxLength={300} placeholder="ex.: monetizar rápido com pouca concorrência" /></label>
         <div><button>Pesquisar</button> <small className="dim">Pode levar alguns minutos e usa a IA da Central.</small></div>
       </form>
+
+      <div className="card stack" style={{ marginTop: 14 }}>
+        <h3>Canais que cresceram rápido</h3>
+        <p className="dim" style={{ fontSize: 13 }}>Busca canais <b>criados há poucos dias</b> que já têm inscritos no tema. O YouTube não divulga horas assistidas nem o dia em que o canal bateu 1.000 inscritos: o que é provado é a idade do canal e os inscritos de hoje; as horas são uma <b>estimativa em faixa</b> (views × duração × retenção de 25% a 50%) e incluem Shorts, que não contam para as 4.000 h.</p>
+        {!key ? <p style={{ color: 'var(--warn)', fontSize: 13 }}>Precisa da variável <code>YOUTUBE_API_KEY</code> no ambiente.</p> : (
+          <form method="get" className="row">
+            <label>Busca / tema<input name="fast" required defaultValue={q.fast ?? ''} placeholder="ex.: pay off debt on low income" /></label>
+            <label>Idioma<select name="lang" defaultValue={q.lang ?? 'pt-BR'}>{LANGUAGES.map((l) => <option key={l.code} value={l.code}>{l.label}</option>)}</select></label>
+            <label>Criado há até<select name="days" defaultValue={q.days ?? '60'}><option value="30">30 dias</option><option value="60">60 dias (2 meses)</option><option value="90">90 dias</option></select></label>
+            <div><button>Buscar canais</button></div>
+          </form>
+        )}
+        {fastError && <p style={{ color: 'var(--err)' }}>{fastError}</p>}
+        {fast && (fast.length === 0 ? <p className="dim">Nenhum canal novo com inscritos relevantes nessa busca e janela. Isso é comum: tente outra frase ou 90 dias. Usa cota da API (~100 unidades por busca).</p> : (
+          <table><thead><tr><th>Canal</th><th>Criado</th><th>Inscritos</th><th>Horas (est.)</th><th>Resultado</th></tr></thead><tbody>
+            {fast.map((c) => <tr key={c.id}>
+              <td><a href={`https://www.youtube.com/channel/${c.id}`} target="_blank" rel="noreferrer">{c.title}</a><div className="dim" style={{ fontSize: 11 }}>{c.videos} vídeos · {n(c.totalViews)} views</div></td>
+              <td>{c.createdAt}<div className="dim" style={{ fontSize: 11 }}>há {c.ageDays} dias</div></td>
+              <td>{n(c.subs)}</td><td>{n(c.estHoursLow)} – {n(c.estHoursHigh)}</td>
+              <td><span className={`badge ${VERDICT[c.verdict][1]}`}>{VERDICT[c.verdict][0]}</span><div className="dim" style={{ fontSize: 11 }}>{c.note}</div></td>
+            </tr>)}
+          </tbody></table>
+        ))}
+      </div>
 
       {report && (
         <div className="stack" style={{ marginTop: 14 }}>

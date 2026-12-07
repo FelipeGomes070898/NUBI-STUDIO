@@ -42,3 +42,36 @@ describe('pesquisa de nicho: medição', () => {
     expect(empty).toMatchObject({ sample: 0, competition: 'média' });
   });
 });
+
+import { findFastChannels, judge, parseIsoDuration } from './niche';
+
+describe('canais que cresceram rápido', () => {
+  it('duração ISO e veredito', () => {
+    expect(parseIsoDuration('PT10M30S')).toBe(630);
+    expect(parseIsoDuration('PT1H2M')).toBe(3720);
+    expect(parseIsoDuration('P0D')).toBe(0);
+    expect(judge(500, 9000, 9000)).toBe('abaixo');
+    expect(judge(1500, 4500, 9000)).toBe('bateu');
+    expect(judge(1500, 2500, 5000)).toBe('provável');
+    expect(judge(1500, 100, 200)).toBe('inscritos-ok');
+  });
+
+  it('só considera canais criados dentro da janela e estima horas em faixa', async () => {
+    const now = new Date('2026-12-07T00:00:00Z');
+    const urls: string[] = [];
+    const fetcher = (async (url: string) => {
+      urls.push(url);
+      if (url.includes('/search?') && url.includes('q=')) return json({ items: [{ snippet: { channelId: 'new' } }, { snippet: { channelId: 'old' } }] });
+      if (url.includes('/channels?')) return json({ items: [
+        { id: 'new', snippet: { title: 'Novo', publishedAt: '2026-10-20T00:00:00Z' }, statistics: { subscriberCount: '2300', videoCount: '30', viewCount: '900000' } },
+        { id: 'old', snippet: { title: 'Antigo', publishedAt: '2020-01-01T00:00:00Z' }, statistics: { subscriberCount: '900000', videoCount: '900', viewCount: '9' } },
+      ] });
+      if (url.includes('/search?')) return json({ items: [{ id: { videoId: 'v1' } }] });
+      return json({ items: [{ contentDetails: { duration: 'PT10M' }, statistics: { viewCount: '100000' } }] }); // 100k × 600 s = 16.667 h bruto
+    }) as unknown as typeof fetch;
+    const r = await findFastChannels('pay off debt', { key: 'k', maxAgeDays: 60, fetcher, now });
+    expect(r).toHaveLength(1);
+    expect(r[0]).toMatchObject({ id: 'new', title: 'Novo', ageDays: 48, subs: 2300, estHoursLow: 4167, estHoursHigh: 8333, verdict: 'bateu' });
+    expect(urls[0]).toContain('publishedAfter=2026-10-08');
+  });
+});

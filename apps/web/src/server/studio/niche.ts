@@ -120,3 +120,77 @@ export async function getNicheReport(workspaceId: string, id: string): Promise<N
 export function listNicheReports(workspaceId: string) {
   return prisma.aIJob.findMany({ where: { workspaceId, requestedBy: 'niche-report' }, orderBy: { createdAt: 'desc' }, take: 10, select: { id: true, createdAt: true, prompt: true } });
 }
+
+// ── Canais que cresceram rápido ───────────────────────────
+// A API pública NÃO informa horas assistidas nem a data em que o canal bateu 1.000 inscritos.
+// O que dá para provar: canal criado há poucos dias e que já tem ≥1.000 inscritos. As horas são ESTIMADAS
+// (views × duração × retenção assumida) e por isso vêm como faixa, nunca como fato.
+
+export type FastChannel = {
+  id: string; title: string; createdAt: string; ageDays: number; subs: number; videos: number; totalViews: number;
+  estHoursLow: number; estHoursHigh: number;
+  verdict: 'bateu' | 'provável' | 'inscritos-ok' | 'abaixo';
+  note: string;
+};
+
+export function parseIsoDuration(d: string): number {
+  const m = /^P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/.exec(d);
+  if (!m) return 0;
+  return Number(m[1] ?? 0) * 86400 + Number(m[2] ?? 0) * 3600 + Number(m[3] ?? 0) * 60 + Number(m[4] ?? 0);
+}
+
+export const RETENTION = { low: 0.25, high: 0.5 };
+
+export function judge(subs: number, hoursLow: number, hoursHigh: number): FastChannel['verdict'] {
+  if (subs < 1000) return 'abaixo';
+  if (hoursLow >= 4000) return 'bateu';
+  if (hoursHigh >= 4000) return 'provável';
+  return 'inscritos-ok';
+}
+
+const VERDICT_NOTE: Record<FastChannel['verdict'], string> = {
+  bateu: 'Mesmo com retenção baixa (25%), as horas estimadas passam de 4.000.',
+  provável: 'Passa de 4.000 h só com retenção alta (50%). Confirme no canal.',
+  'inscritos-ok': 'Já tem 1.000 inscritos, mas as horas estimadas ficam abaixo de 4.000.',
+  abaixo: 'Ainda não tem 1.000 inscritos.',
+};
+
+export async function findFastChannels(phrase: string, o: { key: string; maxAgeDays?: number; lang?: string; region?: string; fetcher?: Fetcher; now?: Date; limit?: number }): Promise<FastChannel[]> {
+  const f = o.fetcher ?? fetch;
+  const maxAge = Math.min(180, Math.max(7, o.maxAgeDays ?? 60));
+  const now = o.now ?? new Date();
+  const cutoff = new Date(now.getTime() - maxAge * 86400_000);
+  const get = async (path: string, q: Record<string, string>) => {
+    const r = await f(`${API}/${path}?${new URLSearchParams({ ...q, key: o.key })}`, { signal: AbortSignal.timeout(15_000) });
+    if (!r.ok) throw new UserError(`YouTube Data API respondeu ${r.status}. Confira a chave e a cota.`);
+    return (await r.json()) as { items?: Array<Record<string, any>> };
+  };
+  // vídeos recentes mais vistos da busca → canais; só interessam canais criados dentro da janela
+  const s = await get('search', { part: 'snippet', type: 'video', q: phrase, order: 'viewCount', publishedAfter: cutoff.toISOString(), maxResults: '50', ...(o.lang ? { relevanceLanguage: o.lang } : {}), ...(o.region ? { regionCode: o.region } : {}) });
+  const chIds = [...new Set((s.items ?? []).map((i) => i.snippet?.channelId).filter(Boolean))] as string[];
+  if (!chIds.length) return [];
+  const c = await get('channels', { part: 'snippet,statistics', id: chIds.slice(0, 50).join(',') });
+  const young = (c.items ?? []).filter((i) => i.snippet?.publishedAt && new Date(i.snippet.publishedAt) >= cutoff && !i.statistics?.hiddenSubscriberCount);
+  const out: FastChannel[] = [];
+  for (const ch of young.sort((a, b) => Number(b.statistics?.subscriberCount ?? 0) - Number(a.statistics?.subscriberCount ?? 0)).slice(0, o.limit ?? 8)) {
+    const subs = Number(ch.statistics?.subscriberCount ?? 0);
+    if (subs < 200) continue; // longe demais para interessar
+    const vs = await get('search', { part: 'id', type: 'video', channelId: ch.id, order: 'viewCount', maxResults: '50' });
+    const vids = (vs.items ?? []).map((i) => i.id?.videoId).filter(Boolean) as string[];
+    let seconds = 0;
+    if (vids.length) {
+      const v = await get('videos', { part: 'contentDetails,statistics', id: vids.join(',') });
+      for (const it of v.items ?? []) seconds += Number(it.statistics?.viewCount ?? 0) * parseIsoDuration(String(it.contentDetails?.duration ?? ''));
+    }
+    // Shorts não contam para as 4.000 h: as horas estimadas aqui são um teto (inclui tudo que a busca trouxe)
+    const hoursLow = Math.round((seconds * RETENTION.low) / 3600), hoursHigh = Math.round((seconds * RETENTION.high) / 3600);
+    const verdict = judge(subs, hoursLow, hoursHigh);
+    out.push({
+      id: ch.id, title: String(ch.snippet?.title ?? ''), createdAt: String(ch.snippet.publishedAt).slice(0, 10),
+      ageDays: Math.floor((now.getTime() - new Date(ch.snippet.publishedAt).getTime()) / 86400_000),
+      subs, videos: Number(ch.statistics?.videoCount ?? 0), totalViews: Number(ch.statistics?.viewCount ?? 0),
+      estHoursLow: hoursLow, estHoursHigh: hoursHigh, verdict, note: VERDICT_NOTE[verdict],
+    });
+  }
+  return out;
+}
