@@ -2,17 +2,41 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { prisma } from '@social-manager/db';
 import { cookies, headers } from 'next/headers';
 import { redirect } from 'next/navigation';
+import { cache } from 'react';
+import { can, type Permission, type Role } from '@/server/rbac';
 import { SESSION_COOKIE, SESSION_TTL_S, signSession, verifySession } from './session';
 
 /**
  * Defesa em profundidade: o middleware já barra, mas toda server action revalida a sessão e confere no banco
  * se o usuário ainda existe (remover um usuário derruba a sessão dele na hora).
  */
-export async function requireSession(): Promise<{ id: string; email: string }> {
+export interface SessionUser {
+  id: string;
+  email: string;
+  role: Role;
+  workspaceId: string | null;
+}
+
+const loadSessionUser = cache(async (): Promise<SessionUser | null> => {
   const token = (await cookies()).get(SESSION_COOKIE)?.value;
   const uid = await verifySession(process.env.AUTH_SECRET, token);
-  const user = uid ? await prisma.user.findUnique({ where: { id: uid }, select: { id: true, email: true } }) : null;
+  if (!uid) return null;
+  const u = await prisma.user.findUnique({ where: { id: uid }, select: { id: true, email: true, role: true, status: true, workspaceId: true } });
+  // Conta suspensa = sessão inválida na hora (mesmo efeito de remover o usuário).
+  if (!u || u.status !== 'ACTIVE') return null;
+  return { id: u.id, email: u.email, role: u.role, workspaceId: u.workspaceId };
+});
+
+export async function requireSession(): Promise<SessionUser> {
+  const user = await loadSessionUser();
   if (!user) redirect('/login');
+  return user;
+}
+
+/** Exige sessão E a permissão. Sem permissão: volta ao início (a tela nem deve oferecer o caminho). */
+export async function requirePermission(p: Permission): Promise<SessionUser> {
+  const user = await requireSession();
+  if (!can(user.role, p)) redirect('/?error=' + encodeURIComponent('Você não tem permissão para acessar essa área.'));
   return user;
 }
 

@@ -146,6 +146,7 @@ model Workspace {
   publications  Publication[]
   characters    Character[]
   videoProjects VideoProject[]
+  users         User[]
 }
 
 model Member {
@@ -644,11 +645,48 @@ model VideoScene {
 }
 
 /// Pessoas que entram no painel (e-mail + senha). A senha é guardada só como hash (scrypt, ver server/passwords.ts).
+enum UserRole {
+  SUPER_ADMIN
+  OPERATIONS
+  SUPPORT
+  USER
+  PREMIUM
+}
+
+enum UserStatus {
+  ACTIVE
+  SUSPENDED
+}
+
 model User {
-  id           String    @id @default(cuid())
+  id           String     @id @default(cuid())
   /// Sempre em minúsculas.
-  email        String    @unique
+  email        String     @unique
   passwordHash String
-  createdAt    DateTime  @default(now())
+  createdAt    DateTime   @default(now())
   lastLoginAt  DateTime?
+  role         UserRole   @default(USER)
+  status       UserStatus @default(ACTIVE)
+  /// Espaço de trabalho (tenant) do usuário: todos os dados dele ficam aqui. Nulo só até o primeiro acesso.
+  workspaceId  String?
+  workspace    Workspace? @relation(fields: [workspaceId], references: [id], onDelete: SetNull)
+
+  @@index([workspaceId])
+}
+
+/// Trilha de auditoria de ações sensíveis (quem fez o quê, quando). Nunca guarda senha, chave ou token.
+model AuditLog {
+  id          String   @id @default(cuid())
+  createdAt   DateTime @default(now())
+  actorId     String?
+  actorEmail  String?
+  workspaceId String?
+  action      String
+  targetType  String?
+  targetId    String?
+  meta        Json?
+
+  @@index([createdAt])
+  @@index([actorId])
+  @@index([action])
 }

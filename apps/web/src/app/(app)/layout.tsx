@@ -1,9 +1,10 @@
 import { AppShell } from '@/components/AppShell';
 import { NavLink } from '@/components/NavLink';
 import { requireSession } from '@/lib/auth';
+import { can, ROLE_LABEL, type Permission } from '@/server/rbac';
 import { logout } from '../login/actions';
 
-const NAV: Array<[string, string, string]> = [
+const NAV: Array<[string, string, string, Permission?]> = [
   ['/', '▦', 'Dashboard'],
   ['/clients', '☰', 'Clientes'],
   ['/groups', '▧', 'Grupos de contas'],
@@ -16,7 +17,8 @@ const NAV: Array<[string, string, string]> = [
   ['/publications', '➤', 'Publicações'],
   ['/goals', '✓', 'Metas da semana'],
   ['/billing', '$', 'Custos e consumo'],
-  ['/users', '☻', 'Usuários'],
+  ['/users', '☻', 'Usuários', 'users.view'],
+  ['/audit', '⌕', 'Auditoria', 'audit.view'],
 ];
 const SOON = ['Biblioteca de mídia', 'Analytics'];
 
@@ -29,7 +31,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           <div className="logo">◈ Social Manager <small>2.0</small></div>
           <p className="muted">MENU PRINCIPAL</p>
           <nav>
-            {NAV.map(([href, icon, label]) => (
+            {NAV.filter(([, , , perm]) => !perm || can(me.role, perm)).map(([href, icon, label]) => (
               <NavLink key={href} href={href} icon={icon}>{label}</NavLink>
             ))}
           </nav>
@@ -38,7 +40,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             <div className="nav disabled" key={s}>{s}</div>
           ))}
           <form action={logout} className="profile">
-            <div className="dim" style={{ fontSize: 12, padding: '0 10px 4px', wordBreak: 'break-all' }}>{me.email}</div>
+            <div className="dim" style={{ fontSize: 12, padding: '0 10px 4px', wordBreak: 'break-all' }}>{me.email} · {ROLE_LABEL[me.role]}</div>
             <button className="linkBtn">Sair</button>
           </form>
         </>

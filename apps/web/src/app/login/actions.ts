@@ -2,6 +2,7 @@
 import { redirect } from 'next/navigation';
 import { authConfigured, endSession, loginRateLimited, recordLoginFailure, setupCodeConfigured, setupCodeMatches, startSession } from '@/lib/auth';
 import { userMessage } from '@/server/errors';
+import { recordAudit } from '@/server/audit';
 import { authenticate, createFirstUser } from '@/server/users';
 
 const field = (fd: FormData, k: string) => String(fd.get(k) ?? '');
@@ -12,9 +13,11 @@ export async function login(formData: FormData) {
   const user = await authenticate(field(formData, 'email'), field(formData, 'password'));
   if (!user) {
     await recordLoginFailure();
+    await recordAudit({ action: 'auth.login_failed', meta: { email: field(formData, 'email').trim().toLowerCase().slice(0, 200) } });
     redirect('/login?error=invalid');
   }
   await startSession(user.id);
+  await recordAudit({ actor: user, action: 'auth.login' });
   redirect('/');
 }
 

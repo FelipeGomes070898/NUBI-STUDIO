@@ -1,28 +1,51 @@
 'use server';
-import { requireSession } from '@/lib/auth';
+import { requirePermission } from '@/lib/auth';
 import { run } from '@/lib/action';
 import { str } from '@/lib/form';
-import { createUser, deleteUser, setUserPassword } from '@/server/users';
+import { createUser, deleteUser, setUserPassword, setUserRole, setUserStatus } from '@/server/users';
+import { isRole } from '@/server/rbac';
 
 // Senhas não passam por str() (que apara espaços): o que a pessoa digitou é exatamente a senha.
 const raw = (fd: FormData, k: string) => String(fd.get(k) ?? '');
 
+// Toda ação revalida a PERMISSÃO no servidor (esconder o botão na tela não é segurança).
 export async function createUserAction(fd: FormData) {
+  const me = await requirePermission('users.manage');
   await run('/users', async () => {
-    await createUser(str(fd, 'email'), raw(fd, 'password'), raw(fd, 'confirm'));
-    return 'Usuário criado. Ele já pode entrar com esse e-mail e senha.';
+    const role = str(fd, 'role') || 'USER';
+    if (!isRole(role)) throw new Error('Perfil inválido.');
+    await createUser(str(fd, 'email'), raw(fd, 'password'), raw(fd, 'confirm'), role, me);
+    return 'Usuário criado, com workspace próprio. Ele já pode entrar com esse e-mail e senha.';
   });
 }
 
 export async function setPasswordAction(fd: FormData) {
+  const me = await requirePermission('users.manage');
   await run('/users', async () => {
-    await setUserPassword(str(fd, 'entityId'), raw(fd, 'password'), raw(fd, 'confirm'));
+    await setUserPassword(str(fd, 'entityId'), raw(fd, 'password'), raw(fd, 'confirm'), me);
     return 'Senha alterada.';
   });
 }
 
+export async function setRoleAction(fd: FormData) {
+  const me = await requirePermission('users.manage');
+  await run('/users', async () => {
+    await setUserRole(me, str(fd, 'entityId'), str(fd, 'role'));
+    return 'Perfil alterado.';
+  });
+}
+
+export async function setStatusAction(fd: FormData) {
+  const me = await requirePermission('users.manage');
+  await run('/users', async () => {
+    const status = str(fd, 'status') === 'SUSPENDED' ? 'SUSPENDED' : 'ACTIVE';
+    await setUserStatus(me, str(fd, 'entityId'), status);
+    return status === 'SUSPENDED' ? 'Usuário suspenso (a sessão dele caiu).' : 'Usuário reativado.';
+  });
+}
+
 export async function deleteUserAction(fd: FormData) {
-  const me = await requireSession();
+  const me = await requirePermission('users.manage');
   await run('/users', async () => {
     await deleteUser(me.id, str(fd, 'entityId'));
     return 'Usuário removido.';
