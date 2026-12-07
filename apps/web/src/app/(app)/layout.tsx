@@ -13,6 +13,7 @@ const NAV: Array<[string, string, string, Permission?]> = [
   ['/ai/studio', '✎', 'Estúdio de IA'],
   ['/characters', '☺', 'Personagens'],
   ['/studio', '▶', 'Estúdio de vídeos'],
+  ['/studio/niche', '⌕', 'Pesquisa de nicho'],
   ['/calendar', '▤', 'Calendário'],
   ['/publications', '➤', 'Publicações'],
   ['/goals', '✓', 'Metas da semana'],
