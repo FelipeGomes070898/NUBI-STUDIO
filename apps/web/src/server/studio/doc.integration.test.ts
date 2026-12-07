@@ -165,7 +165,8 @@ d('vídeo longo / documentário (ponta a ponta)', () => {
     const p = await run(r.id);
     expect(p.status).toBe('READY');
     expect(speech).toHaveLength(5);
-    expect(speech[0]).toBe('Narração do capítulo 1, cena 1.');
+    // as cenas são montadas em lotes paralelos: a ordem das requisições de fala não é garantida
+    expect(speech).toContain('Narração do capítulo 1, cena 1.');
     // fala de 2 s + 0,5 s de respiro → cena de 3 s (mínimo): 5 cenas ≈ 15 s
     expect(p.scenes.every((s) => s.seconds === 3)).toBe(true);
     const m = await db.prisma.mediaAsset.findUniqueOrThrow({ where: { id: p.finalMediaId! } });
