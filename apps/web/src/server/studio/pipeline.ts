@@ -10,6 +10,7 @@ import { planRoute, RoutingError } from '../ai/routing';
 import { TASK_LABEL } from '../ai/types';
 import { dec, readSpend } from '../billing/wallet';
 import { assertOwnBlobUrl, isOwnBlobUrl } from '../blobUrl';
+import { authorizeVideo, refundIfNoSpend } from '../billing/plans';
 import { UserError } from '../errors';
 import { storeOutput } from '../outputs';
 import { mediaStore } from '../storage';
@@ -222,7 +223,9 @@ export async function createVideoProject(input: CreateProjectInput) {
     throw new UserError(`Saldo insuficiente para este vídeo: custo máximo estimado US$ ${est.total.toFixed(2)} (${durations.length} cena(s), ${est.totalSeconds}s de vídeo); disponível US$ ${est.free.toFixed(2)}. Registre crédito em Custos.`);
   }
 
-  const p = await prisma.videoProject.create({
+  // Cria o projeto e cobra os créditos do plano NA MESMA transação: se o plano negar, nada é criado e nada é cobrado.
+  const p = await prisma.$transaction(async (tx) => {
+    const created = await tx.videoProject.create({
     data: {
       workspaceId: input.workspaceId, groupId: group?.id ?? null, accountId: account?.id ?? null, characterId: isDoc ? null : characterId, prompt, targetSeconds: target, aspect,
       status: 'QUEUED', step: 'Na fila', estimatedCost: est.total.toString(), autoCast,
@@ -232,6 +235,9 @@ export async function createVideoProject(input: CreateProjectInput) {
       ...(isDoc ? {} : { scenes: { create: durations.map((seconds, index) => ({ index, seconds, prompt: '' })) } }),
     },
     select: { id: true },
+    });
+    await authorizeVideo(tx, { workspaceId: input.workspaceId, projectId: created.id, durationSec: isDoc ? target : durations.reduce((a, b) => a + b, 0) || target });
+    return created;
   });
   return { id: p.id, estimatedCost: est.total, durations, scenes: isDoc ? docScenes : durations.length };
 }
@@ -239,7 +245,12 @@ export async function createVideoProject(input: CreateProjectInput) {
 // ── Avanço ────────────────────────────────────────────────
 
 const setStep = (id: string, step: string, status?: VideoProjectStatus) => prisma.videoProject.update({ where: { id }, data: { step, ...(status ? { status } : {}) } });
-const fail = (id: string, message: string) => prisma.videoProject.update({ where: { id }, data: { status: 'FAILED', step: 'Falhou', error: message.slice(0, 500) } });
+const fail = async (id: string, message: string) => {
+  const p = await prisma.videoProject.update({ where: { id }, data: { status: 'FAILED', step: 'Falhou', error: message.slice(0, 500) }, select: { workspaceId: true } });
+  // Falhou antes de o provedor gerar qualquer coisa: devolve os créditos (o "Tentar de novo" cobra de novo, uma vez).
+  await refundIfNoSpend(p.workspaceId, id, 'Estorno: vídeo falhou antes de gerar mídia').catch(() => {});
+  return p;
+};
 
 /**
  * Avança o projeto o máximo possível até `deadlineMs`. Seguro para chamar de vários lugares ao mesmo tempo (cron, navegador):
@@ -565,6 +576,8 @@ export async function resumeProject(workspaceId: string, id: string) {
   const p = await prisma.videoProject.findFirst({ where: { id, workspaceId }, include: { scenes: true } });
   if (!p) throw new UserError('Projeto não encontrado.');
   if (p.status !== 'FAILED') throw new UserError('Só dá para retomar um projeto que falhou.');
+  // Créditos já devolvidos: retomar de graça seria uma brecha. Um novo vídeo cobra de novo, uma vez.
+  if (await prisma.creditLedger.count({ where: { idemKey: `refund:video:${id}` } })) throw new UserError('Os créditos deste vídeo já foram devolvidos. Crie um novo vídeo para tentar de novo.');
   const failed = p.scenes.filter((s) => s.status === 'FAILED');
   if (failed.length) await prisma.videoScene.updateMany({ where: { id: { in: failed.map((s) => s.id) } }, data: { status: 'PENDING', error: null } });
   const unplanned = p.scenes.length === 0 || p.scenes.some((s) => !s.prompt);
@@ -575,6 +588,7 @@ export async function resumeProject(workspaceId: string, id: string) {
 export async function cancelProject(workspaceId: string, id: string) {
   const r = await prisma.videoProject.updateMany({ where: { id, workspaceId, status: { in: ACTIVE } }, data: { status: 'CANCELLED', step: 'Cancelado' } });
   if (r.count === 0) throw new UserError('Só dá para cancelar um projeto em andamento.');
+  await refundIfNoSpend(workspaceId, id, 'Estorno: vídeo cancelado antes de gerar mídia').catch(() => {});
 }
 
 export async function updateProjectCopy(workspaceId: string, id: string, c: { selectedTitle: string; description: string; tags: string; hashtags: string }) {

@@ -4,7 +4,9 @@ import { can, ROLES, ROLE_LABEL } from '@/server/rbac';
 import { requirePermission } from '@/lib/auth';
 import { fmtDate } from '@/lib/labels';
 import { listUsers } from '@/server/users';
-import { createUserAction, deleteUserAction, setPasswordAction, setRoleAction, setStatusAction } from './actions';
+import { listPlans, creditBalance, effectivePlan } from '@/server/billing/plans';
+import { prisma } from '@social-manager/db';
+import { adjustCreditsAction, setPlanAction, createUserAction, deleteUserAction, setPasswordAction, setRoleAction, setStatusAction } from './actions';
 
 export const dynamic = 'force-dynamic';
 
@@ -12,6 +14,14 @@ export default async function UsersPage({ searchParams }: { searchParams: Search
   const q = await searchParams;
   const me = await requirePermission('users.view');
   const users = await listUsers();
+  const plans = await listPlans();
+  // plano e saldo de cada usuário (workspace próprio)
+  const info = new Map<string, { plan: string; code: string; balance: number }>();
+  for (const u of users) {
+    if (!u.workspaceId) continue;
+    const p = await effectivePlan(prisma, u.workspaceId);
+    info.set(u.id, { plan: p?.name ?? '—', code: p?.code ?? '', balance: await creditBalance(prisma, u.workspaceId) });
+  }
   const manage = can(me.role, 'users.manage');
   return (
     <>
@@ -25,13 +35,14 @@ export default async function UsersPage({ searchParams }: { searchParams: Search
 
       <div className="card" style={{ padding: 0 }}>
         <table>
-          <thead><tr><th>E-mail</th><th>Perfil</th><th>Situação</th><th>Criado em</th><th>Último acesso</th><th></th></tr></thead>
+          <thead><tr><th>E-mail</th><th>Perfil</th><th>Situação</th><th>Plano / créditos</th><th>Criado em</th><th>Último acesso</th><th></th></tr></thead>
           <tbody>
             {users.map((u) => (
               <tr key={u.id}>
                 <td><strong>{u.email}</strong> {u.id === me.id && <span className="badge ok">você</span>}</td>
                 <td>{ROLE_LABEL[u.role]}</td>
                 <td>{u.status === 'ACTIVE' ? <span className="badge ok">ativo</span> : <span className="badge">suspenso</span>}</td>
+                <td>{info.get(u.id) ? `${info.get(u.id)!.plan} · ${info.get(u.id)!.balance} créd.` : <span className="dim">—</span>}</td>
                 <td>{fmtDate(u.createdAt)}</td>
                 <td>{u.lastLoginAt ? fmtDate(u.lastLoginAt) : <span className="dim">nunca</span>}</td>
                 <td>
@@ -45,6 +56,23 @@ export default async function UsersPage({ searchParams }: { searchParams: Search
                       </label>
                       <button className="secondary small">Salvar perfil</button>
                     </form>
+                    {u.workspaceId && (
+                      <>
+                        <form action={setPlanAction} className="stack" style={{ marginTop: 10 }}>
+                          <input type="hidden" name="workspaceId" value={u.workspaceId} />
+                          <label>Plano
+                            <select name="plan" defaultValue={info.get(u.id)?.code}>{plans.filter((p) => p.isActive).map((p) => <option key={p.code} value={p.code}>{p.name}</option>)}</select>
+                          </label>
+                          <button className="secondary small">Salvar plano</button>
+                        </form>
+                        <form action={adjustCreditsAction} className="stack" style={{ marginTop: 10 }}>
+                          <input type="hidden" name="workspaceId" value={u.workspaceId} />
+                          <label>Ajustar créditos (use negativo para tirar)<input type="number" name="delta" step="1" required /></label>
+                          <label>Motivo<input name="reason" required minLength={3} maxLength={200} /></label>
+                          <button className="secondary small">Aplicar ajuste</button>
+                        </form>
+                      </>
+                    )}
                     {u.id !== me.id && (
                       <form action={setStatusAction} style={{ marginTop: 10 }}>
                         <input type="hidden" name="entityId" value={u.id} />

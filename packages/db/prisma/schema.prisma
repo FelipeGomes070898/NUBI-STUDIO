@@ -147,6 +147,8 @@ model Workspace {
   characters    Character[]
   videoProjects VideoProject[]
   users         User[]
+  subscription  Subscription?
+  creditLedger  CreditLedger[]
 }
 
 model Member {
@@ -689,4 +691,53 @@ model AuditLog {
   @@index([createdAt])
   @@index([actorId])
   @@index([action])
+}
+
+/// Plano de acesso (o que o cliente pode produzir). Preços: USD para o dono do sistema, BRL para o cliente.
+model Plan {
+  id               String   @id @default(cuid())
+  code             String   @unique
+  name             String
+  /// Créditos entregues por mês (1 crédito = 1 minuto de vídeo final).
+  monthlyCredits   Int
+  maxVideosPerWeek Int
+  maxDurationSec   Int
+  priceUsdCents    Int
+  priceBrlCents    Int
+  isActive         Boolean  @default(true)
+  /// Plano de quem ainda não tem assinatura. No máximo um (garantido pelo código).
+  isDefault        Boolean  @default(false)
+  sortOrder        Int      @default(0)
+  createdAt        DateTime @default(now())
+
+  subscriptions Subscription[]
+}
+
+model Subscription {
+  id          String   @id @default(cuid())
+  workspaceId String   @unique
+  planId      String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  plan      Plan      @relation(fields: [planId], references: [id])
+}
+
+/// Saldo de créditos do cliente = soma de `delta`. Só acrescenta linhas (nunca altera nem apaga).
+/// `idemKey` único: a mesma cobrança/crédito nunca é lançada duas vezes.
+model CreditLedger {
+  id          String   @id @default(cuid())
+  workspaceId String
+  delta       Int
+  reason      String
+  idemKey     String   @unique
+  /// Ex.: "video:<id>" (cobrança de um vídeo).
+  ref         String?
+  createdAt   DateTime @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, createdAt])
+  @@index([ref])
 }

@@ -16,6 +16,7 @@ const NAV: Array<[string, string, string, Permission?]> = [
   ['/calendar', '▤', 'Calendário'],
   ['/publications', '➤', 'Publicações'],
   ['/goals', '✓', 'Metas da semana'],
+  ['/plan', '★', 'Meu plano'],
   ['/billing', '$', 'Custos e consumo'],
   ['/users', '☻', 'Usuários', 'users.view'],
   ['/audit', '⌕', 'Auditoria', 'audit.view'],
