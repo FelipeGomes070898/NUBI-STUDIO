@@ -40,7 +40,7 @@ export class OpenAICompatibleAdapter implements AIProviderAdapter {
     this.key = o.apiKey;
     this.f = o.fetch ?? fetch;
     this.timeoutMs = o.timeoutMs ?? 120_000;
-    this.retries = o.retries ?? 2;
+    this.retries = o.retries ?? 3;
     this.retryDelayMs = o.retryDelayMs ?? 1000;
   }
 
@@ -181,7 +181,12 @@ export class OpenAICompatibleAdapter implements AIProviderAdapter {
     let lastError: ProviderError | undefined;
 
     for (let attempt = 0; attempt <= retries; attempt++) {
-      if (attempt > 0) await sleep(this.retryDelayMs * 2 ** (attempt - 1));
+      if (attempt > 0) {
+        const backoff = this.retryDelayMs * 2 ** (attempt - 1);
+        // O provedor disse quanto esperar (ex.: limite de tokens/min do Groq): respeitar, com teto.
+        const hinted = lastError?.retryAfterMs;
+        await sleep(hinted !== undefined ? Math.min(Math.max(hinted, backoff), MAX_RETRY_WAIT_MS) : backoff);
+      }
       let res: Response;
       try {
         res = await this.f(this.base + path, {
@@ -206,6 +211,8 @@ export class OpenAICompatibleAdapter implements AIProviderAdapter {
 
       lastError = await toProviderError(res);
       if (!lastError.retryable) throw lastError;
+      // Pedido de espera maior que o teto: não adianta insistir agora.
+      if (lastError.retryAfterMs !== undefined && lastError.retryAfterMs > MAX_RETRY_WAIT_MS) throw lastError;
     }
     throw lastError!;
   }
@@ -239,7 +246,27 @@ async function toProviderError(res: Response): Promise<ProviderError> {
     `Provedor respondeu HTTP ${res.status}${hint}${detail ? `: ${detail}` : ''}`,
     res.status,
     res.status === 429 || res.status === 503,
+    parseRetryAfterMs(res.headers.get('retry-after'), detail),
   );
+}
+
+/** Teto de espera por nova tentativa (cabe no prazo de uma etapa do Estúdio). */
+const MAX_RETRY_WAIT_MS = 20_000;
+
+/** Lê `Retry-After` (segundos ou data) ou o texto "try again in 12.7s" / "in 1m2.5s". */
+function parseRetryAfterMs(header: string | null, detail: string): number | undefined {
+  if (header) {
+    const n = Number(header);
+    if (Number.isFinite(n) && n >= 0) return Math.ceil(n * 1000) + 250;
+    const d = Date.parse(header);
+    if (!Number.isNaN(d)) return Math.max(0, d - Date.now()) + 250;
+  }
+  const m = /try again in\s+(?:(\d+)m)?\s*([\d.]+)(ms|s)/i.exec(detail);
+  if (m) {
+    const secs = (m[1] ? Number(m[1]) * 60 : 0) + (m[3].toLowerCase() === 'ms' ? Number(m[2]) / 1000 : Number(m[2]));
+    if (Number.isFinite(secs)) return Math.ceil(secs * 1000) + 250;
+  }
+  return undefined;
 }
 
 const numOrUndef = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);

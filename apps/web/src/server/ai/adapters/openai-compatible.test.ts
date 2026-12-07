@@ -67,6 +67,29 @@ describe('OpenAICompatibleAdapter', () => {
     expect(f).toHaveBeenCalledTimes(3);
   });
 
+  it('429 do Groq (limite de tokens/min): espera o tempo informado e tenta de novo', async () => {
+    vi.useFakeTimers();
+    try {
+      let n = 0;
+      const msg = 'Rate limit reached ... Please try again in 12.719999999s. Need more tokens?';
+      const f = vi.fn(async () => (++n < 2 ? json({ error: { message: msg } }, { status: 429 }) : json({ choices: [{ message: { content: 'ok' } }] })));
+      const p = make(f as unknown as typeof fetch).generateText({ model: 'm', prompt: 'p' });
+      await vi.advanceTimersByTimeAsync(500);
+      expect(f).toHaveBeenCalledTimes(1); // ainda esperando os ~13 s
+      await vi.advanceTimersByTimeAsync(13_000);
+      expect((await p).text).toBe('ok');
+      expect(f).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('429 pedindo espera acima do teto (ex.: 5 min): não insiste', async () => {
+    const f = vi.fn(async () => json({}, { status: 429, headers: { 'retry-after': '300' } }));
+    await expect(make(f as unknown as typeof fetch).generateText({ model: 'm', prompt: 'p' })).rejects.toThrow(/429/);
+    expect(f).toHaveBeenCalledTimes(1);
+  });
+
   it('desiste do 429 após as tentativas e NÃO repete falha de rede (evita cobrança dupla)', async () => {
     const f429 = vi.fn(async () => json({}, { status: 429 }));
     await expect(make(f429 as unknown as typeof fetch, { retries: 1 }).generateText({ model: 'm', prompt: 'p' })).rejects.toThrow(/429/);

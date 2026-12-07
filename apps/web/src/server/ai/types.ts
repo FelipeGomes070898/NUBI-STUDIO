@@ -107,6 +107,8 @@ export class ProviderError extends Error {
     message: string,
     readonly status?: number,
     readonly retryable = false,
+    /** Espera sugerida pelo provedor (cabeçalho Retry-After ou "try again in Xs"). */
+    readonly retryAfterMs?: number,
   ) {
     super(message);
     this.name = 'ProviderError';
