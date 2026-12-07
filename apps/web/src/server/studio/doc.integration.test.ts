@@ -27,6 +27,7 @@ d('vídeo longo / documentário (ponta a ponta)', () => {
   let chat: Array<{ system: string; user: string }>;
   let speech: string[];
   let wiki: string[];
+  let wikiLangs: string[];
 
   beforeAll(async () => {
     process.env.DATABASE_URL = url;
@@ -105,7 +106,7 @@ d('vídeo longo / documentário (ponta a ponta)', () => {
   afterAll(async () => { oa?.close(); media?.close(); await db?.prisma.$disconnect(); });
 
   beforeEach(async () => {
-    chat = []; speech = []; wiki = [];
+    chat = []; speech = []; wiki = []; wikiLangs = [];
     await db.prisma.$executeRawUnsafe(`TRUNCATE "Workspace" CASCADE`);
     await db.prisma.workspace.create({ data: { id: ws, name: 't', wallet: { create: {} } } });
     const a = await prov.createProvider({ workspaceId: ws, name: 'Gateway', kind: 'UNIFIED', baseUrl: `${oaBase}/v1`, apiKey: 'sk-doc-key-1' });
@@ -115,7 +116,7 @@ d('vídeo longo / documentário (ponta a ponta)', () => {
     await wallet.creditWallet(ws, 100, 'x');
   });
 
-  const deps = () => ({ ...noSleep, doc: { stock: { bases: { nasa: mediaBase, commons: mediaBase, pexels: mediaBase, pixabay: mediaBase }, keys: { pexels: 'k' }, extraHosts: [mediaHost] }, research: { base: () => mediaBase } } });
+  const deps = () => ({ ...noSleep, doc: { stock: { bases: { nasa: mediaBase, commons: mediaBase, pexels: mediaBase, pixabay: mediaBase }, keys: { pexels: 'k' }, extraHosts: [mediaHost] }, research: { base: (l: string) => { wikiLangs.push(l); return mediaBase; } } } });
   const create = (o: Partial<Parameters<typeof studio.createVideoProject>[0]> = {}) => studio.createVideoProject({ workspaceId: ws, prompt: 'Documentário sobre galáxias: como nascem e do que são feitas', targetSeconds: 60, mode: 'DOC', sourceMode: 'STOCK', style: 'dynamic', aspect: '16:9', ...o });
   const run = (id: string) => studio.advanceProject(id, { deadlineMs: 120_000, deps: deps() });
 
@@ -158,6 +159,22 @@ d('vídeo longo / documentário (ponta a ponta)', () => {
     expect(jobs).toEqual(['CAPTION', ...Array(3).fill('SCRIPT')].sort());
     expect(p.thumbError).toMatch(/modelo/i); // sem modelo de imagem: sem thumbnail, o vídeo sai igual
     expect((await studio.getProject(ws, r.id))!.reserved.toString()).toBe('0');
+  }, 120_000);
+
+  it('idioma: salvo no projeto, vai para o roteiro e a pesquisa usa a Wikipédia dele (+ inglês); inválido cai em pt-BR', async () => {
+    const r = await create({ targetSeconds: 20, language: 'es' });
+    expect((await db.prisma.videoProject.findUniqueOrThrow({ where: { id: r.id } })).language).toBe('es');
+    await run(r.id);
+    expect([...new Set(wikiLangs)].sort()).toEqual(['en', 'es']);
+    const outline = chat.find((c) => c.user.includes('somam EXATAMENTE'))!;
+    expect(outline.system).toContain('Spanish');
+    expect(chat.filter((c) => c.system.includes('Spanish')).length).toBeGreaterThanOrEqual(2); // estrutura, capítulo(s) e títulos
+
+    wikiLangs = [];
+    const d = await create({ targetSeconds: 20, language: 'klingon' });
+    expect((await db.prisma.videoProject.findUniqueOrThrow({ where: { id: d.id } })).language).toBe('pt-BR');
+    await run(d.id);
+    expect([...new Set(wikiLangs)].sort()).toEqual(['en', 'pt']);
   }, 120_000);
 
   it('com narração por IA: a cena dura o tempo da fala e a voz é cobrada; sem modelo de voz o Estúdio avisa antes', async () => {

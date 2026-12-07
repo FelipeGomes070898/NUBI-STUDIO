@@ -3,6 +3,7 @@
  * Pexels, Pixabay), imagem de IA ou um cartão de texto, e opcionalmente narração por IA. Cada cena é editada e guardada
  * separadamente; no fim os segmentos são unidos. Funciona só com o Claude (texto na tela, sem narração).
  */
+import { wikiLang } from '../ai/language';
 import { Prisma, prisma, type VideoScene } from '@social-manager/db';
 import { runAIJob } from '../ai/jobs';
 import { assertOwnBlobUrl } from '../blobUrl';
@@ -36,14 +37,14 @@ export async function docPlanStep(p: Full, h: DocHelpers, deps: DocDeps = {}) {
 
   if (!p.research) {
     await h.setStep(p.id, 'Pesquisando o tema…', 'PLANNING');
-    saved = { sources: await wikiResearch(researchTopic(p.prompt), deps.research ?? {}).catch(() => []) };
+    saved = { sources: await wikiResearch(researchTopic(p.prompt), { langs: [...new Set([wikiLang(p.language), 'en'])], ...(deps.research ?? {}) }).catch(() => []) };
     await save(p.id, saved);
   }
   const facts = factsBlock(saved.sources);
 
   if (!saved.outline) {
     await h.setStep(p.id, 'Montando a estrutura do vídeo…', 'PLANNING');
-    saved.outline = await h.askJson(p, 'SCRIPT', outlinePrompt({ idea: p.prompt, facts, scenes: total, seconds: p.targetSeconds }), (t) => parseOutline(t, total), 2000);
+    saved.outline = await h.askJson(p, 'SCRIPT', outlinePrompt({ language: p.language, idea: p.prompt, facts, scenes: total, seconds: p.targetSeconds }), (t) => parseOutline(t, total), 2000);
     saved.chapters = [];
     await save(p.id, saved);
   }
@@ -52,7 +53,7 @@ export async function docPlanStep(p: Full, h: DocHelpers, deps: DocDeps = {}) {
   for (let i = chapters.length; i < outline.length; i++) {
     await h.setStep(p.id, `Escrevendo o capítulo ${i + 1} de ${outline.length}…`, 'PLANNING');
     const prev = (chapters[i - 1] ?? []).slice(-2).map((s) => s.narration.slice(0, 120));
-    const scenes = await h.askJson(p, 'SCRIPT', chapterPrompt({ idea: p.prompt, facts, chapter: outline[i]!, index: i, total: outline.length, count: outline[i]!.scenes, prev, style, sourceMode: p.sourceMode }), (t) => parseDocScenes(t, outline[i]!.scenes, style), Math.min(16_000, 700 + outline[i]!.scenes * 330));
+    const scenes = await h.askJson(p, 'SCRIPT', chapterPrompt({ language: p.language, idea: p.prompt, facts, chapter: outline[i]!, index: i, total: outline.length, count: outline[i]!.scenes, prev, style, sourceMode: p.sourceMode }), (t) => parseDocScenes(t, outline[i]!.scenes, style), Math.min(16_000, 700 + outline[i]!.scenes * 330));
     chapters.push(scenes);
     saved.chapters = chapters;
     await save(p.id, saved);

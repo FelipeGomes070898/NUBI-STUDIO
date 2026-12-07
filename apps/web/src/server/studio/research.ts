@@ -1,9 +1,9 @@
 /** Pesquisa de fatos para o documentário: Wikipédia (pt e en). Só hosts fixos; devolve trechos com a fonte para citar. */
-export interface Source { title: string; url: string; lang: 'pt' | 'en'; extract: string }
+export interface Source { title: string; url: string; lang: string; extract: string }
 
-export interface ResearchDeps { fetch?: typeof fetch; base?: (lang: 'pt' | 'en') => string }
+export interface ResearchDeps { fetch?: typeof fetch; base?: (lang: string) => string }
 
-const defaultBase = (lang: 'pt' | 'en') => `https://${lang}.wikipedia.org`;
+const defaultBase = (lang: string) => `https://${lang}.wikipedia.org`;
 
 async function getJson(f: typeof fetch, url: string): Promise<any> {
   const res = await f(url, { headers: { 'User-Agent': 'SocialManager/2.0 (pesquisa para roteiros)', Accept: 'application/json' }, signal: AbortSignal.timeout(15_000), redirect: 'error' });
@@ -12,7 +12,7 @@ async function getJson(f: typeof fetch, url: string): Promise<any> {
 }
 
 /** Busca os melhores artigos sobre o tema e devolve o texto limpo de cada um (até `maxChars`). */
-export async function wikiResearch(topic: string, o: { langs?: Array<'pt' | 'en'>; perLang?: number; maxChars?: number } & ResearchDeps = {}): Promise<Source[]> {
+export async function wikiResearch(topic: string, o: { langs?: string[]; perLang?: number; maxChars?: number } & ResearchDeps = {}): Promise<Source[]> {
   const f = o.fetch ?? fetch;
   const base = o.base ?? defaultBase;
   const out: Source[] = [];

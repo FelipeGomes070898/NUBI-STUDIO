@@ -1,3 +1,4 @@
+import { languageName } from '../ai/language';
 import { z } from 'zod';
 
 // ── Duração → cenas ───────────────────────────────────────
@@ -154,7 +155,7 @@ function castLines(o: { character: CharacterInfo | null; cast?: CharacterInfo[] 
   return o.character ? `Personagem fixo (NÃO reescreva a aparência dele nas cenas, só diga o que ele faz): ${o.character.name}. ${o.character.description}\n` : '';
 }
 
-export function planPrompt(o: { idea: string; character: CharacterInfo | null; cast?: CharacterInfo[]; durations: number[]; aspect: string; script?: { parsed: ParsedScript; perScene: number[][] } }) {
+export function planPrompt(o: { language?: string; idea: string; character: CharacterInfo | null; cast?: CharacterInfo[]; durations: number[]; aspect: string; script?: { parsed: ParsedScript; perScene: number[][] } }) {
   if (o.script) return scriptPlanPrompt({ ...o, script: o.script });
   const total = o.durations.reduce((a, b) => a + b, 0);
   const vertical = o.aspect === '9:16';
@@ -162,6 +163,7 @@ export function planPrompt(o: { idea: string; character: CharacterInfo | null; c
     system:
       'Você é roteirista e diretor de vídeos curtos para redes sociais. Você escreve prompts de cena para um modelo de vídeo por IA (Veo). ' +
       'Cada prompt de cena é em INGLÊS, concreto e visual: ambiente, ação, câmera, luz, clima. Sem legendas nem texto na tela. ' +
+      `Se houver falas, escreva-as em ${languageName(o.language)}. ` +
       'As cenas são consecutivas e contam uma história contínua. ' + JSON_ONLY,
     prompt:
       `Ideia do vídeo: ${o.idea}\n` +
@@ -171,7 +173,7 @@ export function planPrompt(o: { idea: string; character: CharacterInfo | null; c
   };
 }
 
-function scriptPlanPrompt(o: { idea: string; character: CharacterInfo | null; cast?: CharacterInfo[]; durations: number[]; aspect: string; script: { parsed: ParsedScript; perScene: number[][] } }) {
+function scriptPlanPrompt(o: { language?: string; idea: string; character: CharacterInfo | null; cast?: CharacterInfo[]; durations: number[]; aspect: string; script: { parsed: ParsedScript; perScene: number[][] } }) {
   const vertical = o.aspect === '9:16';
   const sceneList = o.script.parsed.scenes
     .map((sc, i) => `CENA ${String(sc.number).padStart(2, '0')}${sc.title ? ` — ${sc.title}` : ''} (${sc.seconds}s = ${o.script.perScene[i]!.length} clipe(s) de ${o.script.perScene[i]!.join('s + ')}s):\n${sc.text}`)
@@ -180,7 +182,7 @@ function scriptPlanPrompt(o: { idea: string; character: CharacterInfo | null; ca
     system:
       'Você é roteirista e diretor. Você transforma um roteiro JÁ ESCRITO (dividido em cenas) em prompts de cena para um modelo de vídeo por IA (Veo). ' +
       'NÃO invente, NÃO remova e NÃO reordene cenas, falas ou acontecimentos. Cada prompt é concreto e visual: ambiente, ação, câmera, luz, emoção. ' +
-      'As FALAS dos personagens ficam EXATAMENTE como escritas, em português, entre aspas, com o nome de quem fala (o modelo de vídeo gera a voz); o resto do prompt é em INGLÊS. ' +
+      `As FALAS dos personagens ficam EXATAMENTE como escritas (idioma do roteiro: ${languageName(o.language)}), entre aspas, com o nome de quem fala (o modelo de vídeo gera a voz); o resto do prompt é em INGLÊS. ` +
       'Sem legendas nem texto na tela. ' + JSON_ONLY,
     prompt:
       (o.script.parsed.preamble ? `Contexto do episódio:\n${o.script.parsed.preamble}\n\n` : '') +
@@ -193,9 +195,9 @@ function scriptPlanPrompt(o: { idea: string; character: CharacterInfo | null; ca
   };
 }
 
-export function copyPrompt(o: { idea: string; character: CharacterInfo | null; scenes: string[]; platforms?: string }) {
+export function copyPrompt(o: { language?: string; idea: string; character: CharacterInfo | null; scenes: string[]; platforms?: string }) {
   return {
-    system: 'Você é especialista em títulos, descrições e hashtags para vídeos curtos (YouTube, TikTok, Instagram, Facebook), em português do Brasil. ' + JSON_ONLY,
+    system: `Você é especialista em títulos, descrições e hashtags para vídeos curtos (YouTube, TikTok, Instagram, Facebook). Escreva títulos, descrição, tags e hashtags em ${languageName(o.language)}. ` + JSON_ONLY,
     prompt:
       `Ideia do vídeo: ${o.idea.slice(0, 6000)}\n` +
       (o.character ? `Personagem: ${o.character.name} — ${o.character.description}\n` : '') +

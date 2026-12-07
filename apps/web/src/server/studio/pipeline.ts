@@ -1,5 +1,6 @@
 import Decimal from 'decimal.js';
 import { prisma, Prisma, type VideoProject, type VideoProjectStatus, type VideoScene } from '@social-manager/db';
+import { normalizeLanguage } from '../ai/language';
 import { isSupported } from '../ai/adapters';
 import { pollVideoJob, runAIJob } from '../ai/jobs';
 import { ensureReferencePrices } from '../ai/providers';
@@ -173,6 +174,8 @@ export interface CreateProjectInput {
   style?: string;
   /** DOC: "none" (texto na tela) ou "tts" (narração por IA). */
   voice?: string;
+  /** Idioma do roteiro, da narração, dos títulos e da pesquisa (código de LANGUAGES; padrão pt-BR). */
+  language?: string;
 }
 
 export async function createVideoProject(input: CreateProjectInput) {
@@ -229,6 +232,7 @@ export async function createVideoProject(input: CreateProjectInput) {
     data: {
       workspaceId: input.workspaceId, groupId: group?.id ?? null, accountId: account?.id ?? null, characterId: isDoc ? null : characterId, prompt, targetSeconds: target, aspect,
       status: 'QUEUED', step: 'Na fila', estimatedCost: est.total.toString(), autoCast,
+      language: normalizeLanguage(input.language),
       ...(isDoc ? { mode: 'DOC', sourceMode, style, voice } : {}),
       publishMode, publishTime, publishAt: publishMode === 'AT' ? input.publishAt! : null, timezone: isValidTimeZone(input.timezone) ? input.timezone : null,
       ...(autoCast ? {} : { cast: [] }),
@@ -440,9 +444,9 @@ async function planStep(p: Full) {
   // se as cenas gravadas não batem com o roteiro (configuração do Veo mudou), trata como ideia livre
   const useScript = script && script.perScene.flat().join() === durations.join() ? script : undefined;
   const castForPrompt = [...(fixedOutsideCast ? [fixedOutsideCast] : []), ...roster];
-  const visuals = await askJson(p, 'SCRIPT', planPrompt({ idea: p.prompt, character: fixed, cast: castForPrompt.length ? castForPrompt : undefined, durations, aspect: p.aspect, script: useScript }), (t) => parsePlanScenes(t, durations.length), scriptTokens(durations.length));
+  const visuals = await askJson(p, 'SCRIPT', planPrompt({ language: p.language, idea: p.prompt, character: fixed, cast: castForPrompt.length ? castForPrompt : undefined, durations, aspect: p.aspect, script: useScript }), (t) => parsePlanScenes(t, durations.length), scriptTokens(durations.length));
   await setStep(p.id, 'Escrevendo título, descrição, tags e hashtags…');
-  const copy = await askJson(p, 'CAPTION', copyPrompt({ idea: p.prompt, character: fixed, scenes: visuals.map((v) => v.visual) }), parseCopy);
+  const copy = await askJson(p, 'CAPTION', copyPrompt({ language: p.language, idea: p.prompt, character: fixed, scenes: visuals.map((v) => v.visual) }), parseCopy);
 
   // texto do roteiro de cada clipe (para achar quem aparece mesmo que a IA esqueça de marcar)
   const clipText: string[] = useScript ? useScript.parsed.scenes.flatMap((sc, i) => useScript.perScene[i]!.map(() => sc.text)) : [];

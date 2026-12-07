@@ -1,3 +1,4 @@
+import { LANGUAGES } from '@/server/ai/language';
 import { prisma } from '@social-manager/db';
 import { Flash, type Search } from '@/components/Flash';
 import { fmtDate } from '@/lib/labels';
@@ -40,6 +41,12 @@ export default async function StudioPage({ searchParams }: { searchParams: Searc
 
       <form action={generateAction} className="card stack">
         <div className="row">
+          <label>Idioma da resposta
+            <select name="language" defaultValue="">
+              <option value="">Automático (o idioma do seu pedido)</option>
+              {LANGUAGES.map((l) => <option key={l.code} value={l.code}>{l.label}</option>)}
+            </select>
+          </label>
           <label>Tarefa
             <select name="task" defaultValue="SCRIPT">
               {tasks.map((t) => <option key={t} value={t}>{TASK_LABEL[t]}{t === 'VIDEO' ? ' (adapter de vídeo pendente)' : ''}</option>)}
@@ -55,6 +62,7 @@ export default async function StudioPage({ searchParams }: { searchParams: Searc
             <select name="clientId" defaultValue=""><option value="">— sem cliente —</option>{clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
           </label>
         </div>
+        <p className="dim" style={{ margin: 0, fontSize: 12 }}>O idioma vale para texto, imagem (qualquer texto dentro dela) e vídeo (falas). Em <strong>narração</strong>, a voz lê o texto exatamente como está escrito: escreva o pedido já no idioma que quer ouvir.</p>
         <label>Pedido
           <textarea name="prompt" required maxLength={20000} placeholder="Descreva o que quer gerar…" />
         </label>

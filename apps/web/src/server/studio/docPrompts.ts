@@ -1,3 +1,4 @@
+import { languageName } from '../ai/language';
 /** Prompts e leitura das respostas do Modo Documentário (vídeos longos montados com imagens e vídeos reais + IA). */
 import { z } from 'zod';
 import { extractJson } from './prompts';
@@ -16,13 +17,13 @@ export const docSceneCount = (seconds: number, s: EditStyle) => Math.min(maxDocS
 /** Quantas chamadas de roteiro (1 de estrutura + 1 por capítulo). */
 export const docChapterCount = (scenes: number) => Math.max(1, Math.ceil(scenes / CHAPTER_SCENES));
 
-const ROLE = 'Você é documentarista e roteirista de vídeos longos para YouTube e redes sociais, em português do Brasil: claro, envolvente e fiel aos fatos. ';
+const role = (language?: string) => `Você é documentarista e roteirista de vídeos longos para YouTube e redes sociais. Escreva todo o texto voltado ao público (títulos de capítulo, narração, texto na tela) em ${languageName(language)}: claro, envolvente e fiel aos fatos. `;
 const FACTS_RULE = 'Use APENAS os fatos dos TRECHOS DE PESQUISA e do texto do usuário; não invente números, datas nem citações. Se faltar fato, fale de forma geral. ';
 
-export function outlinePrompt(o: { idea: string; facts: string; scenes: number; seconds: number }) {
+export function outlinePrompt(o: { language?: string; idea: string; facts: string; scenes: number; seconds: number }) {
   const chapters = docChapterCount(o.scenes);
   return {
-    system: ROLE + 'Você estrutura o vídeo em capítulos com começo (gancho), meio e fim. ' + FACTS_RULE + JSON_ONLY,
+    system: role(o.language) + 'Você estrutura o vídeo em capítulos com começo (gancho), meio e fim. ' + FACTS_RULE + JSON_ONLY,
     prompt:
       `TEMA / ROTEIRO DO USUÁRIO:\n${o.idea.slice(0, 12_000)}\n\n` + (o.facts ? `TRECHOS DE PESQUISA:\n${o.facts}\n\n` : '') +
       `O vídeo terá ${o.scenes} cenas (cerca de ${Math.round(o.seconds / 60 * 10) / 10} minutos). Divida em ${chapters} capítulo(s) cujas cenas somam EXATAMENTE ${o.scenes}. ` +
@@ -48,16 +49,16 @@ export function parseOutline(text: string, total: number): Chapter[] {
 
 export interface DocScene { narration: string; overlay: string; query: string; visual: string; kind: 'video' | 'image'; seconds: number }
 
-export function chapterPrompt(o: { idea: string; facts: string; chapter: Chapter; index: number; total: number; count: number; prev: string[]; style: EditStyle; sourceMode: string }) {
+export function chapterPrompt(o: { language?: string; idea: string; facts: string; chapter: Chapter; index: number; total: number; count: number; prev: string[]; style: EditStyle; sourceMode: string }) {
   const avg = avgSceneSeconds(o.style);
   return {
-    system: ROLE + 'Você escreve as cenas de UM capítulo: cada cena tem um trecho de narração e a mídia que a ilustra. ' + FACTS_RULE + JSON_ONLY,
+    system: role(o.language) + 'Você escreve as cenas de UM capítulo: cada cena tem um trecho de narração e a mídia que a ilustra. ' + FACTS_RULE + JSON_ONLY,
     prompt:
       `TEMA / ROTEIRO DO USUÁRIO:\n${o.idea.slice(0, 8_000)}\n\n` + (o.facts ? `TRECHOS DE PESQUISA:\n${o.facts}\n\n` : '') +
       `CAPÍTULO ${o.index + 1} de ${o.total}: "${o.chapter.title}" — ${o.chapter.focus}\n` +
       (o.prev.length ? `Últimas falas do capítulo anterior (continue sem repetir): ${o.prev.join(' | ')}\n` : '') +
       `Escreva EXATAMENTE ${o.count} cena(s). Cada cena dura cerca de ${avg} segundos (entre 3 e ${o.style.maxScene}). ` +
-      'Para cada cena: "narration" = a fala em português (1 a 2 frases, ~2,5 palavras por segundo); "overlay" = texto curto na tela (até 60 caracteres, um dado, nome ou data; pode ser ""); ' +
+      `Para cada cena: "narration" = a fala em ${languageName(o.language)} (1 a 2 frases, ~2,5 palavras por segundo); "overlay" = texto curto na tela em ${languageName(o.language)} (até 60 caracteres, um dado, nome ou data; pode ser ""); ` +
       '"query" = 2 a 5 palavras em INGLÊS para buscar foto/vídeo real em bancos como Pexels, NASA e Wikimedia (concreto e fotografável, ex.: "andromeda galaxy telescope"); ' +
       '"visual" = descrição em inglês de UMA imagem para um gerador de imagens (sem texto escrito na imagem); ' +
       `"kind" = "video" se o movimento ajuda, senão "image"${o.sourceMode === 'AI' ? ' (as imagens serão geradas por IA)' : ''}; "seconds" = duração em inteiro. ` +

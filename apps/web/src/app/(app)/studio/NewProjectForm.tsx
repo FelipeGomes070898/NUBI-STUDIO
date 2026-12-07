@@ -2,6 +2,7 @@
 import { useActionState, useEffect, useMemo, useState } from 'react';
 import { allowedClipSeconds, MAX_PROMPT_CHARS, parseScript, planDurations, planScript } from '@/server/studio/prompts';
 import Link from 'next/link';
+import { DEFAULT_LANGUAGE, LANGUAGES } from '@/server/ai/language';
 import { allowUnpricedModelsAction, createProjectAction, type StudioState } from './actions';
 
 export interface FormGroup { id: string; name: string; format: string; characterId: string | null; aspect: string | null }
@@ -94,6 +95,10 @@ export function NewProjectForm({ groups, accounts, characters, video, readiness,
             <option value="AI">Cenas de vídeo de IA (Veo): vídeos curtos com personagem</option>
             <option value="DOC">Vídeo longo (documentário): imagens e vídeos da internet + IA, escrito pelo Claude</option>
           </select>
+        </label>
+        <label>Idioma do vídeo
+          <select name="language" defaultValue={DEFAULT_LANGUAGE}>{LANGUAGES.map((l) => <option key={l.code} value={l.code}>{l.label}</option>)}</select>
+          <small className="dim">Roteiro, narração, títulos, descrição e a pesquisa na Wikipédia saem neste idioma.</small>
         </label>
       </div>
       {isDoc && (

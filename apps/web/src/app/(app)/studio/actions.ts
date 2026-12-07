@@ -43,6 +43,7 @@ export async function createProjectAction(_prev: StudioState, fd: FormData): Pro
       sourceMode: ['STOCK', 'AI', 'MIXED'].includes(str(fd, 'sourceMode')) ? (str(fd, 'sourceMode') as 'STOCK' | 'AI' | 'MIXED') : 'MIXED',
       style: str(fd, 'style') || undefined,
       voice: str(fd, 'voice') || 'none',
+      language: str(fd, 'language') || undefined,
       aspect: aspect === '9:16' || aspect === '16:9' ? aspect : undefined,
     });
     id = r.id;

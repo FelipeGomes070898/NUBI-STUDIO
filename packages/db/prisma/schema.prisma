@@ -546,6 +546,8 @@ model Character {
 model VideoProject {
   id             String             @id @default(cuid())
   workspaceId    String
+  /// Idioma do roteiro, da narração, dos títulos e da pesquisa (código de LANGUAGES em server/ai/language.ts).
+  language       String             @default("pt-BR")
   groupId        String?
   /// Perfil/canal para o qual o vídeo foi criado (define o personagem; pré-seleciona o destino ao publicar).
   accountId      String?
