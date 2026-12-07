@@ -258,6 +258,7 @@ model SocialAccount {
   memberships GroupMembership[]
   targets     PublicationTarget[]
   goals       WeeklyGoal[]
+  prep        ChannelPrep?
 
   @@unique([workspaceId, platform, platformAccountId])
   @@unique([workspaceId, platform, displayName])
@@ -754,4 +755,66 @@ model CreditLedger {
 
   @@index([workspaceId, createdAt])
   @@index([ref])
+}
+
+// ── Preparação de canais (Channel Warm-up & Readiness) ─────
+// Só tarefas legítimas: configuração, pesquisa, planejamento e checagens. Nenhuma interação artificial.
+
+model ChannelPrep {
+  id              String    @id @default(cuid())
+  workspaceId     String
+  accountId       String    @unique
+  niche           String    @default("")
+  language        String    @default("pt-BR")
+  audience        String    @default("")
+  contentType     String    @default("")
+  /// Data de criação do canal no YouTube (lida pela API quando conectado).
+  channelCreatedAt DateTime?
+  isNewChannel    Boolean   @default(true)
+  /// Última leitura do canal pela API oficial (título, descrição, banner, país, playlists, vídeos…).
+  snapshot        Json?
+  snapshotAt      DateTime?
+  /// Pesquisa de nicho (job de IA com o relatório) e plano editorial dos primeiros 30 dias.
+  nicheReportId   String?
+  plan            Json?
+  planAt          DateTime?
+  readyAt         DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  account SocialAccount      @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  items   ChannelPrepItem[]
+  events  ChannelPrepEvent[]
+
+  @@index([workspaceId])
+}
+
+/// Item de checklist: AUTO (verificado pela API) ou MANUAL (confirmado pelo dono).
+model ChannelPrepItem {
+  id      String   @id @default(cuid())
+  prepId  String
+  key     String
+  stage   Int
+  done    Boolean  @default(false)
+  /// "api" | "manual"
+  source  String   @default("manual")
+  note    String?
+  doneAt  DateTime?
+
+  prep ChannelPrep @relation(fields: [prepId], references: [id], onDelete: Cascade)
+
+  @@unique([prepId, key])
+}
+
+model ChannelPrepEvent {
+  id        String   @id @default(cuid())
+  prepId    String
+  kind      String
+  message   String
+  actor     String?
+  createdAt DateTime @default(now())
+
+  prep ChannelPrep @relation(fields: [prepId], references: [id], onDelete: Cascade)
+
+  @@index([prepId, createdAt])
 }

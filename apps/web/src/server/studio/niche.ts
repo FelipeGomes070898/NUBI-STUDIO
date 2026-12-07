@@ -72,7 +72,7 @@ const ReportSchema = z.object({
 });
 export type NicheReport = z.infer<typeof ReportSchema> & { measured: Measured[]; measuredBy: 'youtube' | 'none'; niche: string; language: string; goal: string };
 
-async function ask(workspaceId: string, system: string, prompt: string, max: number) {
+export async function ask(workspaceId: string, system: string, prompt: string, max: number) {
   const id = await runAIJob({ workspaceId, task: 'SCRIPT', requestedBy: 'niche', prompt, params: { system, maxOutputTokens: max, temperature: 0.5 } });
   const job = await prisma.aIJob.findUniqueOrThrow({ where: { id } });
   if (job.status !== 'SUCCEEDED' || !job.outputText) throw new UserError(`Pesquisa de nicho: ${job.errorMessage ?? 'a IA não respondeu'}`);
