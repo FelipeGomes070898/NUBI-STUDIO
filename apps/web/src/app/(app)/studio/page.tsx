@@ -34,6 +34,7 @@ export default async function StudioPage({ searchParams }: { searchParams: Searc
           <h1>Estúdio de vídeos</h1>
           <p>Escreva a ideia. O sistema cria o roteiro em cenas, gera cada cena com o personagem fixo, monta o vídeo na duração pedida e entrega com thumbnail, títulos, descrição, tags e hashtags prontos para publicar.</p>
         </div>
+        <Link className="btn secondary noflex" href="/studio/niche">🔎 Pesquisa de nicho</Link>
       </div>
       <Flash ok={q.ok} error={q.error} />
 
