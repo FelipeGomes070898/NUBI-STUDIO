@@ -8,6 +8,7 @@ import {
   type GenerationParams,
   type ImageResult,
   type TextResult,
+  type TranscribeResult,
 } from '../types';
 
 export interface OpenAICompatibleOptions {
@@ -166,6 +167,21 @@ export class OpenAICompatibleAdapter implements AIProviderAdapter {
     const audio = new Uint8Array(await res.arrayBuffer());
     if (audio.byteLength === 0) throw new ProviderError('Resposta de /audio/speech vazia.');
     return { audio, mimeType: 'audio/mpeg', requestId: res.headers.get('x-request-id') ?? undefined };
+  }
+
+  async transcribe(req: { model: string; audio: Uint8Array; filename: string; mime: string; language?: string }): Promise<TranscribeResult> {
+    const form = new FormData();
+    form.set('model', req.model);
+    form.set('response_format', 'verbose_json');
+    if (req.language) form.set('language', req.language);
+    form.set('file', new Blob([new Uint8Array(req.audio)], { type: req.mime }), req.filename);
+    const res = await this.request('POST', '/audio/transcriptions', undefined, { form, timeoutMs: 240_000 });
+    const j = (await res.json().catch(() => null)) as any;
+    if (typeof j?.text !== 'string') throw new ProviderError('Resposta de /audio/transcriptions sem texto.');
+    const segments = Array.isArray(j.segments)
+      ? j.segments.map((s: any) => ({ start: Number(s.start) || 0, end: Number(s.end) || 0, text: String(s.text ?? '').trim() })).filter((s: { text: string }) => s.text)
+      : [];
+    return { text: j.text.trim(), language: typeof j.language === 'string' ? j.language : undefined, durationSec: numOrUndef(j.duration), segments };
   }
 
   // ── HTTP ──────────────────────────────────────────────

@@ -9,7 +9,7 @@ import {
   exchangeTiktokCode, fetchTiktokProfile, refreshTiktokToken, REQUIRED_TIKTOK_SCOPE, revokeTiktokToken, tiktokCanPublish, type TiktokClient,
 } from './tiktok';
 import {
-  exchangeCode, fetchMyChannel, refreshAccessToken, revokeToken, YOUTUBE_SCOPES, type GoogleClient,
+  exchangeCode, fetchMyChannel, refreshAccessToken, revokeToken, YOUTUBE_REQUIRED_SCOPES, type GoogleClient,
 } from './youtube';
 
 export function googleClientFromEnv(): GoogleClient {
@@ -67,7 +67,7 @@ export async function connectYoutubeAccount(
 ) {
   const tokens = await exchangeCode(client, { code: input.code, verifier: input.verifier, redirectUri: input.redirectUri });
 
-  const missing = YOUTUBE_SCOPES.filter((s) => !tokens.scopes.includes(s));
+  const missing = YOUTUBE_REQUIRED_SCOPES.filter((s) => !tokens.scopes.includes(s));
   if (missing.length) {
     throw new UserError('Autorização incompleta: o Google não liberou todas as permissões pedidas. Conecte de novo e deixe todas as caixas marcadas.');
   }

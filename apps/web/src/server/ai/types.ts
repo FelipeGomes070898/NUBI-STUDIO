@@ -69,6 +69,13 @@ export interface ImageResult {
   requestId?: string;
 }
 
+export interface TranscribeResult {
+  text: string;
+  language?: string;
+  durationSec?: number;
+  segments: Array<{ start: number; end: number; text: string }>;
+}
+
 export interface AudioResult {
   audio: Uint8Array;
   mimeType: string;
@@ -83,6 +90,8 @@ export interface AIProviderAdapter {
   generateText(req: { model: string; prompt: string } & GenerationParams): Promise<TextResult>;
   generateImage(req: { model: string; prompt: string } & GenerationParams): Promise<ImageResult>;
   generateSpeech(req: { model: string; input: string; voice?: string }): Promise<AudioResult>;
+  /** Fala → texto (Whisper e compatíveis, /audio/transcriptions). Opcional: só adapters compatíveis com OpenAI. */
+  transcribe?(req: { model: string; audio: Uint8Array; filename: string; mime: string; language?: string }): Promise<TranscribeResult>;
   /** Vídeo é assíncrono: submitVideo devolve um id de operação; pollVideo consulta; downloadVideo baixa o arquivo. */
   submitVideo?(req: { model: string; prompt: string } & GenerationParams): Promise<VideoSubmitResult>;
   pollVideo?(operationId: string): Promise<VideoPollResult>;

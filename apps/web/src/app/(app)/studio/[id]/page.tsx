@@ -53,6 +53,8 @@ export default async function ProjectPage({ params, searchParams }: { params: Pr
 
       <div className="row" style={{ marginTop: 14 }}>
         {p.status === 'READY' && <Link className="btn noflex" href={`/publications/new?project=${p.id}`}>➤ Publicar este vídeo</Link>}
+        {p.status === 'READY' && <a className="btn secondary noflex" href={`/api/studio/projects/${p.id}/download`}>⬇ Baixar vídeo</a>}
+        {p.thumbUrl && <a className="btn secondary noflex" href={`/api/studio/projects/${p.id}/download?file=thumb`}>⬇ Baixar thumbnail</a>}
         {p.status === 'FAILED' && <form action={resumeAction} className="noflex"><input type="hidden" name="entityId" value={p.id} /><button>Tentar de novo o que falhou</button></form>}
         {active && <form action={cancelAction} className="noflex"><input type="hidden" name="entityId" value={p.id} /><ConfirmButton className="danger small" message="Cancelar? Cenas já enviadas ao Google continuam e são cobradas por ele.">Cancelar</ConfirmButton></form>}
       </div>

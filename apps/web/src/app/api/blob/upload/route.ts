@@ -25,6 +25,8 @@ export async function POST(req: Request) {
       onBeforeGenerateToken: async (_pathname, clientPayload) =>
         clientPayload === 'image'
           ? { allowedContentTypes: ['image/png', 'image/jpeg', 'image/webp'], maximumSizeInBytes: 8 * 1024 * 1024, addRandomSuffix: true }
+          : clientPayload === 'audio'
+          ? { allowedContentTypes: [...VIDEO_MIME_TYPES, 'audio/mpeg', 'audio/mp3', 'audio/wav', 'audio/x-wav', 'audio/mp4', 'audio/x-m4a', 'audio/aac', 'audio/ogg', 'audio/webm', 'audio/flac'], maximumSizeInBytes: 150 * 1024 * 1024, addRandomSuffix: true }
           : { allowedContentTypes: VIDEO_MIME_TYPES, maximumSizeInBytes: maxVideoBytes(), addRandomSuffix: true }, // endereço público impossível de adivinhar
       // O vídeo é registrado pelo formulário (registerMediaAction) com a URL devolvida ao navegador.
       onUploadCompleted: async () => {},

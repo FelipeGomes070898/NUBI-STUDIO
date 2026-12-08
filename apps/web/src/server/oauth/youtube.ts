@@ -5,7 +5,12 @@ import { ProviderError } from '../ai/types';
 export const YOUTUBE_SCOPES = [
   'https://www.googleapis.com/auth/youtube.upload',
   'https://www.googleapis.com/auth/youtube.readonly',
+  // legendas dos vídeos do PRÓPRIO canal (captions.download): sem isto a transcrição por legendas oficiais não funciona
+  'https://www.googleapis.com/auth/youtube.force-ssl',
 ] as const;
+
+/** Obrigatórias para conectar. A de legendas (force-ssl) é pedida, mas opcional: sem ela só a importação de legendas fica indisponível. */
+export const YOUTUBE_REQUIRED_SCOPES = YOUTUBE_SCOPES.filter((s) => !s.endsWith('force-ssl'));
 
 export interface GoogleEndpoints {
   auth: string;
