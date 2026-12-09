@@ -34,4 +34,10 @@ describe('classificação de modelos (gateways compatíveis com OpenAI)', () => 
     expect(correctedModalities('orpheus-x', ['TEXT', 'IMAGE'])).toBeNull(); // o usuário editou: não mexe
     expect(correctedModalities('gpt-image-1', ['TEXT'])).toEqual(['IMAGE']);
   });
+
+  it('Meta Muse: muse-image vira imagem e muse-spark vira texto; vídeo nunca por nome', () => {
+    expect(inferModalities('muse-image-1.0')).toEqual(['IMAGE']);
+    expect(inferModalities('muse-spark-1.3')).toEqual(['TEXT']);
+    expect(inferModalities('muse-video-ext')).toEqual([]);
+  });
 });

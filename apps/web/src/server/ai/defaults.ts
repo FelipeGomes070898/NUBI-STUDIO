@@ -57,6 +57,9 @@ const RULES: Rule[] = [
   { adapter: 'OPENAI_COMPATIBLE', re: /llama-3\.1-8b/i, def: text(0.05, 0.08, true, 'Llama 3.1 8B: texto rápido e barato') },
   { adapter: 'OPENAI_COMPATIBLE', re: /mistral-large/i, def: text(2, 6, false, 'Mistral Large: texto mais capaz') },
   { adapter: 'OPENAI_COMPATIBLE', re: /mistral-small/i, def: text(0.1, 0.3, true, 'Mistral Small: texto barato') },
+  // Meta Model API (Muse): preços de referência publicados pela Meta (confira em dev.meta.ai)
+  { adapter: 'OPENAI_COMPATIBLE', re: /^muse-image/i, def: image(0.01, true, 'Muse Image: imagens e thumbnails') },
+  { adapter: 'OPENAI_COMPATIBLE', re: /^muse-spark/i, def: text(1.25, 4.25, true, 'Muse Spark: roteiro e textos') },
   { adapter: 'OPENAI_COMPATIBLE', re: /^grok-.*image/i, def: image(0.07, true, 'Grok Imagine: imagens') },
   { adapter: 'OPENAI_COMPATIBLE', re: /^grok-.*(mini|fast)/i, def: text(0.3, 0.5, true, 'Grok rápido: texto barato') },
   { adapter: 'OPENAI_COMPATIBLE', re: /^grok-\d/i, def: text(3, 15, false, 'Grok: texto mais capaz') },

@@ -48,6 +48,11 @@ export const PRESETS: ProviderPreset[] = [
     note: 'Texto com os modelos Mistral. Funciona bem para roteiro e legendas em vários idiomas.',
   },
   {
+    id: 'meta', name: 'Meta Model API (Muse)', adapter: 'OPENAI_COMPATIBLE', baseUrl: 'https://api.meta.ai/v1',
+    keyUrl: 'https://dev.meta.ai/api-keys', does: ['TEXT', 'IMAGE'],
+    note: 'Muse Spark (texto: roteiro, título, descrição, tags) e Muse Image (imagens e thumbnails, cerca de US$ 0,01 por imagem). O Muse Spark está em prévia pública só para desenvolvedores nos EUA. O Muse Video ainda não tem API oficial. Crie a chave em dev.meta.ai.',
+  },
+  {
     id: 'openrouter', name: 'OpenRouter', adapter: 'OPENAI_COMPATIBLE', baseUrl: 'https://openrouter.ai/api/v1',
     keyUrl: 'https://openrouter.ai/keys', does: ['TEXT', 'IMAGE'],
     note: 'Uma chave para centenas de modelos de vários provedores (texto e imagem). Serve também de reserva quando um provedor está no limite.',

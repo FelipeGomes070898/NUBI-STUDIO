@@ -30,4 +30,10 @@ describe('configuração recomendada dos modelos', () => {
     expect(defaultFor('ANTHROPIC', 'gpt-image-1')).toBeNull();
     expect(defaultFor('OPENAI_COMPATIBLE', 'modelo-desconhecido')).toBeNull();
   });
+
+  it('Meta Muse: Muse Image é imagem (US$ 0,01) e Muse Spark é texto; o adapter errado não casa', () => {
+    expect(defaultFor('OPENAI_COMPATIBLE', 'muse-image-1.0')).toMatchObject({ modalities: ['IMAGE'], activate: true, pricing: { perImage: 0.01 } });
+    expect(defaultFor('OPENAI_COMPATIBLE', 'muse-spark-1.1')).toMatchObject({ modalities: ['TEXT'], activate: true, pricing: { inputPerMTok: 1.25, outputPerMTok: 4.25 } });
+    expect(defaultFor('ANTHROPIC', 'muse-spark-1.1')).toBeNull();
+  });
 });
